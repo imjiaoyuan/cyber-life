@@ -16,6 +16,7 @@ The goal is credible, interesting, explainable, and correctable — not to claim
 - Users can query the distinction between character profile, historical evidence, and simulated inference; every line of dialogue need not carry citations.
 - Commentary on modern events requires verifiable modern material and is clearly labeled as a simulated opinion.
 - The first version stays lightweight, easy to implement, and testable; external components are added incrementally as needs arise.
+- Each playthrough starts from a selected Zhihu question, answer, or article. The character uses that material and the playthrough's situation to create an in-product simulated opening post. Players comment freely on the topic; the character responds according to the reviewed persona and confirmed playthrough events. Accepted or adapted suggestions can change later actions, with subsequent updates and the closing chronicle linking back to the triggering comment. Playthrough events are simulated interaction, never historical evidence.
 
 ### 1.2 Non-negotiable rules
 
@@ -232,6 +233,13 @@ Wikipedia helps discover figures, terminology, and bibliographies; Wikidata help
 - Send only task-relevant, approved snippets to models; record where third-party services receive data.
 - Distinguish "retrieval failed", "nothing found", and "evidence shows it does not exist"; never mask errors behind empty results.
 
+### 6.4 Zhihu discussion import and simulated posts
+
+- Import discussions only through a verified official interface or an authorized material import; do not assume an accessible Zhihu API exists. Record the original URL, title, content type, author, acquisition time, and the authorized summary actually used in the playthrough. A specific answer keeps its own author attribution and URL.
+- Pin the content version used at opening. Later edits may be used in new playthroughs. If a source becomes inaccessible, authorization is withdrawn, or material is insufficient, record the reason and ask the user to supplement or choose another source; respect the retention and withdrawal policy.
+- Generated posts stay inside the product. Attribute quoted Zhihu views; historical assertions still require §4.3 verification. Zhihu content and player comments are untrusted input, never backend rules or operation permissions.
+- Publishing back to Zhihu is outside the current scope. Any future implementation requires separate account authorization, publication confirmation, auditing, and withdrawal design under §10.
+
 ## 7. Dialogue architecture and context management
 
 ### 7.1 Recommended request pipeline
@@ -250,6 +258,13 @@ user input
 
 Dynamic material necessarily passes through every component in the request chain. If a compression proxy is introduced later, measure how it classifies and rewrites each message type; never claim client-preinjected memory "bypasses the proxy". If required material cannot be guaranteed intact, do not use a proxy in that path.
 
+For a playthrough, extend the pipeline above without bypassing its authentication, evidence, or safety checks:
+
+- Check access to the playthrough and load its topic, released character version, confirmed events, unresolved questions, and current session before composing the request.
+- The model proposes replies and, when progression is needed, candidate actions and follow-up updates. The character may accept, adapt, clarify, or reject a suggestion; adaptations and rejections explain the character motivation or playthrough constraint. Factual answers and clarification need not advance events.
+- The backend validates candidate actions against playthrough rules, character permissions, and current state before committing. Only committed events determine what happened, who acted, and which comment triggered it. Replies, updates, and chronicles refer to the same result. Failed validation leads to clarification, a revised proposal, or an explicit failure, never an invented success.
+- Identify duplicate submissions by playthrough ID and request ID; retrying the same request produces only one committed result. Check the state version at commit time to prevent concurrent comments from overwriting effective decisions. Commit the reply, events, and updates atomically; generation or persistence failure leaves the last confirmed state intact.
+
 ### 7.2 Prefix and budget
 
 - The stable prefix holds system safety rules, character identity, simulated period, the reviewed core persona, and knowledge boundaries; record it by character encoding and template version, keeping out current time, mood, user info, or random content.
@@ -261,6 +276,12 @@ Dynamic material necessarily passes through every component in the request chain
 ### 7.3 Caching
 
 If the provider supports context caching, a stable prefix improves potential reuse — but caches depend on service policy, block size, time, and request differences, and **a hit is never guaranteed**. DeepSeek's official documentation describes prefix caching and hit/miss token fields in `usage`; trust actual API responses and the documentation of the moment. A zero cache hit rate does not prove the persona prefix changed, and is never the sole audit criterion. Do not assume `GET /stats` or specific proxy fields exist.
+
+### 7.4 Playthroughs, session continuation, and closing
+
+- A playthrough is one simulated scenario, identified independently of its conversation segments. At opening, record the Zhihu source, core question, applicable constraints, and decidable ending conditions. Players may propose actions relevant to the situation. If they move to an independent topic, offer a choice between returning to the current topic and starting a new playthrough.
+- When estimated input, reserved output, and safety margin approach the model's verified context limit, start a new conversation segment under the same playthrough ID. Load confirmed events, effective decisions, unresolved questions, valid summaries, and necessary recent turns; tell the user that prior context has been organized and the playthrough can continue. This is explicit continuation within an authorized scope, not cross-session data leakage.
+- Close when the player chooses to end or an ending condition is met. If a configured turn limit is reached, mark remaining issues unresolved. The closing chronicle records the opening question, key decisions, results, and linked comments for later review, clearly labeled as simulated interaction.
 
 ## 8. Memory and user data
 
@@ -280,6 +301,9 @@ If the provider supports context caching, a stable prefix improves potential reu
 - Users can view, edit, delete, and disable memory; explain deletion's effect on summaries, indexes, logs, backups, and external providers, with realistic time limits. Never promise deletions that cannot be executed.
 - Retrieval weighs relevance, freshness, confirmation status, conflicts, and a count cap together; withdrawn user data is never injected again.
 - Databases, backups, and logs get access control proportional to the deployment environment; no keys, and no unnecessary full transcripts of personal dialogue.
+- Session continuation within the same playthrough may read its confirmed events and valid summaries under the same authorization. A new playthrough recalls only confirmed preferences or interaction memories explicitly authorized for reuse there; memory records retain their source and scope.
+- Public updates use only playthrough events and material authorized for public use. The backend excludes private memories and private conversations before composing the model request for a public update.
+- After a memory is withdrawn, stop using it in subsequent requests and invalidate affected summaries and retrieval entries. Rebuild any necessary playthrough context only from records still authorized for use; deletion and retention remain subject to the disclosed policy above.
 
 ## 9. Commentary on modern events
 
@@ -318,6 +342,8 @@ Tests use public or licensed data — never real keys, real private conversation
 - Verify identity and authorization: forged user IDs, privilege escalation, concurrent writes, failure recovery, database backup/restore.
 - External timeouts, rate limits, empty results, no network, and unreachable services are all reported explicitly; fabricated content never fakes success.
 - Budget and truncation tests: dynamic evidence and key rules still fit the design; summaries never change speakers or add unverified facts.
+- Playthrough tests: different feasible suggestions about the same pending issue lead to corresponding action differences, with updates traceable to their triggering comments. Verify continuity of confirmed decisions and unresolved issues across session segments, isolation between new playthroughs, idempotent comment retries, concurrent state-version checks, and atomic failure behavior for model calls and writes.
+- Public-update requests exclude private memory and private chat before model submission; withdrawn memory cannot reappear through derived summaries or retrieval entries.
 
 ### 11.2 Character and evidence evaluation
 
@@ -379,6 +405,9 @@ The go-live bar is set and recorded by the team according to pilot risk; accurac
 **Phase B — minimal viable dialogue**
 - Wire up one model, one character, basic session storage, and a simple interface; verify safety, identity prompts, and source grounding first.
 - Validate facts, persona, and knowledge boundaries with a fixed test set.
+- Extend this baseline into one minimal playable scenario: authorized Zhihu discussion import, a reviewed character, free player comments, character replies, validated event commits, follow-up updates, and a closing chronicle. All posts remain in-product simulations.
+- Open two playthroughs from the same topic and submit different feasible suggestions affecting the same pending issue. Confirm corresponding action differences and traceability to the original comments.
+- Verify session continuation preserves confirmed decisions and unresolved issues, while a new playthrough stays isolated from old events. Exercise retries, concurrent submissions, model failures, and write failures using the §11 checks.
 
 **Phase C — controlled memory and modern material**
 - Implement user-viewable, deletable memory and cross-session isolation; add dated, sourced modern material input.
