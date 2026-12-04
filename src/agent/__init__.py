@@ -1,0 +1,30 @@
+"""Public surface of the agent core. Other parts import only from here (§12.3)."""
+
+from .config import AgentConfig, load_config
+from .context import ContextBudgetError
+from .facade import (
+    AgentCore,
+    CharacterMismatch,
+    ChatResult,
+    ModernMaterial,
+    OutputPolicyViolation,
+    SessionNotFound,
+    UserMismatch,
+)
+from .memory import MemoryNotFound
+from .model_client import ModelError
+
+__all__ = [
+    "AgentConfig",
+    "AgentCore",
+    "ChatResult",
+    "CharacterMismatch",
+    "ContextBudgetError",
+    "MemoryNotFound",
+    "ModelError",
+    "ModernMaterial",
+    "OutputPolicyViolation",
+    "SessionNotFound",
+    "UserMismatch",
+    "load_config",
+]
