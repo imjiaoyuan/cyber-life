@@ -30,8 +30,63 @@ no_implicit_optional = true
 warn_unused_ignores = true
 warn_redundant_casts = true
 
+# Per-module overrides: this mypy build matches "module" exactly — glob patterns
+# ("test_.*") do NOT apply, so every test module is listed by name; register new
+# test modules here.
 [[tool.mypy.overrides]]
-module = "tests.*"
+module = "conftest"
+disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = "test_config"
+disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = "test_store"
+disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = "test_persona"
+disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = "test_context"
+disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = "test_safety"
+disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = "test_model_client"
+disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = "test_memory"
+disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = "test_retrieval"
+disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = "test_summarizer"
+disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = "test_characters"
+disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = "test_facade"
+disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = "test_adapters"
+disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = "test_release"
 disallow_untyped_defs = false
 
 [tool.ruff]

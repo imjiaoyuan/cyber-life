@@ -36,11 +36,11 @@ The following are first-version recommendations, not installed or verified imple
 
 | Layer | First choice | Boundary and upgrade trigger |
 |---|---|---|
-| Language and runtime | Python 3.11; project-level virtualenv | Confirm by final dependency compatibility; never claim other Python versions are necessarily unusable |
+| Language and runtime | Python 3.14 (system interpreter, pacman; 3.14.10 verified); venv with --system-site-packages only when a pip-only dependency appears | Official Arch repos ship 3.14 only, so the 3.11 first choice was dropped at implementation time (recorded 2026-12-05, full toolchain verified); never claim other Python versions are necessarily unusable |
 | API | FastAPI + Pydantic | Lightweight HTTP API; a CLI-only first version may skip the web layer |
 | Dialogue model | DeepSeek, via an OpenAI-compatible SDK | Configure model, base URL, timeout, and keys; verify model capabilities against official docs |
 | Persistence | SQLite | Single-machine first version; enable foreign keys; migrations and backups auditable; re-evaluate on concurrent scaling |
-| Retrieval | Structured filtering of character profiles + SQLite FTS5 or a proven Chinese tokenization option | First verify that the runtime supports FTS5 and that Chinese retrieval works well; never call keyword search "semantic search" |
+| Retrieval | Structured filtering of character profiles + SQLite FTS5 (trigram tokenizer verified on SQLite 3.54.1: Chinese substring recall works, on this machine) | FTS5 runtime support is verified; a real-data tokenization comparison (jieba vs trigram) still precedes any change; never call keyword search "semantic search" |
 | Character profiles | Versioned JSON / YAML or database records | Structure, validation, and release process outrank format; sensitive material stays out of the repository |
 | Frontend | Simple web page or CLI first | No heavy frontend framework by default |
 | Memory | Explicit fact records plus a review workflow in SQLite | Evaluate Mem0, vector stores, or dedicated services only after the need appears |
@@ -426,7 +426,7 @@ This section is a research entry point; it does not claim that every page, imple
 - [Library of Congress: Getting Started with Primary Sources](https://www.loc.gov/programs/teachers/getting-started-with-primary-sources/): primary-source research entry point; this page returned 403 during the last check, content unverified.
 - [MediaWiki API](https://www.mediawiki.org/wiki/API:REST_API), [API etiquette](https://www.mediawiki.org/wiki/API:Etiquette), [Wikidata data access](https://www.wikidata.org/wiki/Wikidata:Data_access): interface and usage references; some pages returned 403 in the last check, re-verify before implementing.
 - [Wikimedia User-Agent Policy](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy): automated access identification policy; the page returned 403 in the last check, re-verify before implementation.
-- [SQLite FTS5](https://www.sqlite.org/fts5.html): full-text search documentation; page details not independently verified, check build support and Chinese tokenization at implementation time.
+- [SQLite FTS5](https://www.sqlite.org/fts5.html): full-text search documentation; page details not independently verified, but FTS5 and the trigram tokenizer are verified working on the dev machine (SQLite 3.54.1, Chinese substring match); Chinese tokenization comparison on real data remains pending
 - [DeepSeek Context Caching](https://api-docs.deepseek.com/guides/kv_cache/): caching behavior and usage fields; trust the official documentation and measured responses at implementation time.
 - [Model Context Protocol reference servers](https://github.com/modelcontextprotocol/servers): reference servers and their safety boundaries; does not mean this project has adopted MCP.
 - [Wikipedia MCP community candidate](https://github.com/Rudra-ravi/wikipedia-mcp): candidate only, no official endorsement; independent review required before install or use.

@@ -8,8 +8,10 @@ see SDK types. Retry policy is delegated to the SDK's built-in backoff via
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import cast
 
 import openai
+from openai.types.chat import ChatCompletionMessageParam
 
 from .config import AgentConfig
 from .log import get_logger
@@ -83,9 +85,15 @@ class DeepSeekClient:
         self, messages: Sequence[ChatMessage], *, temperature: float, max_tokens: int
     ) -> CompletionResult:
         try:
+            # The SDK's message param is a union of TypedDicts; our plain role/content
+            # dicts match it structurally, so this boundary cast is exact, not a shim.
+            wire_messages = cast(
+                "list[ChatCompletionMessageParam]",
+                [{"role": m.role, "content": m.content} for m in messages],
+            )
             response = self._client.chat.completions.create(
                 model=self._config.model,
-                messages=[{"role": m.role, "content": m.content} for m in messages],
+                messages=wire_messages,
                 temperature=temperature,
                 max_tokens=max_tokens,
             )

@@ -34,7 +34,8 @@ class DynamicBlock:
 
     category ∈ {"evidence","memory","modern","summary"}; source names claim ids,
     memory ids, url+retrieved_at, or the summary id; scope is the user_id or
-    "character". priority: lower = dropped first when the budget is exceeded.
+    "character". priority: higher = dropped first when the budget is exceeded
+    (modern 0 survives longest, memory 2 drops first).
     """
 
     category: str
