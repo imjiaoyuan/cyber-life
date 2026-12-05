@@ -199,7 +199,7 @@ This section describes **skill designs proposed for creation — not existing sk
 
 ### 5.2 Optional reuse of existing skills
 
-Where the environment supports them, load `deep-research` for scoping and evidence synthesis, `nature-academic-search` for literature search, `nature-ref-verifier` for bibliography checks, and `nature-paper-card` for method-and-evidence breakdown of a single paper. None of these are purpose-built for historical persona work or a substitute for primary-source research; their instructions, network permissions, and outputs all need review. The current environment provides no dedicated "historical character building" skill; never claim one is installed or finished.
+Where the environment supports them, load `deep-research` for scoping and evidence synthesis, `nature-academic-search` for literature search, `nature-ref-verifier` for bibliography checks, and `nature-paper-card` for method-and-evidence breakdown of a single paper. None of these are purpose-built for historical persona work or a substitute for primary-source research; their instructions, network permissions, and outputs all need review. The current environment provides no other dedicated "historical character building" skill. The in-repo `skills/nvwa/` skill implements the §5.1 distillation pipeline as a draft: it is a process tool with no auto-release power, its outputs are always pending human review, and it is never claimed as finished or verified.
 
 ### 5.3 Simple orchestration
 
