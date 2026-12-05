@@ -1,6 +1,7 @@
 """Store: migrations, repositories, FK actions, and FTS recall filters."""
 
 import json
+import threading
 
 import pytest
 
@@ -62,6 +63,22 @@ def make_memory(
             expires_at=expires_at,
         )
     )
+
+
+def test_store_serves_multiple_threads(store: Store) -> None:
+    """Each thread gets its own connection; a write from another thread is visible."""
+    sessions = SessionRepo(store)
+    created: list[str] = []
+
+    def worker() -> None:
+        row = make_session(sessions, user="thread-user")
+        created.append(row.session_id)
+
+    thread = threading.Thread(target=worker)
+    thread.start()
+    thread.join()
+    assert created
+    assert sessions.get(created[0]) is not None
 
 
 def test_migrations_are_idempotent(store: Store) -> None:

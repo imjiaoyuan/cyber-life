@@ -6,6 +6,7 @@ package (repos.py, migrations.py), nowhere else.
 """
 
 import sqlite3
+import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -72,10 +73,12 @@ class SummaryRow:
 
 
 class Store:
-    """Owns the SQLite connection; pragmas are set once here.
+    """Owns the SQLite connections — one per thread, pragmas on every new connection.
 
-    WAL improves concurrent read behavior on a single machine; foreign keys are
-    enabled explicitly because SQLite ships with them off. The parent directory is
+    FastAPI runs sync endpoints in a worker-thread pool, and sqlite3 objects are
+    thread-affine, so a single connection cannot serve the process. Thread-local
+    connections keep repos unchanged; SQLite serializes access, WAL lets readers
+    proceed, and busy_timeout absorbs write contention. The parent directory is
     created so a first run against ``data/`` does not die on a missing directory.
     """
 
@@ -83,13 +86,37 @@ class Store:
         path = Path(path)
         if path.parent != Path(""):
             path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(path)
-        self.conn.execute("PRAGMA foreign_keys=ON")
-        self.conn.execute("PRAGMA busy_timeout=5000")
-        self.conn.execute("PRAGMA journal_mode=WAL")
+        self._path = path
+        self._local = threading.local()
+        self._all: list[sqlite3.Connection] = []
+        self._lock = threading.Lock()
+        self._local.conn = self._new_conn()
+
+    def _new_conn(self) -> sqlite3.Connection:
+        # check_same_thread=False only lifts sqlite3's affinity assert: ownership is
+        # still one connection per thread (this property), so no two threads share a
+        # connection; it lets Store.close() reap worker threads' connections.
+        conn = sqlite3.connect(self._path, check_same_thread=False)
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA busy_timeout=5000")
+        conn.execute("PRAGMA journal_mode=WAL")
+        return conn
+
+    @property
+    def conn(self) -> sqlite3.Connection:
+        conn = getattr(self._local, "conn", None)
+        if conn is None:
+            conn = self._new_conn()
+            self._local.conn = conn
+            with self._lock:
+                self._all.append(conn)
+        return conn
 
     def close(self) -> None:
-        self.conn.close()
+        with self._lock:
+            conns, self._all = self._all, []
+        for conn in conns:
+            conn.close()
 
     def __enter__(self) -> Store:
         return self

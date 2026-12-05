@@ -12,6 +12,17 @@ from .adapters import (
     SourceNotFound,
     SourceUnavailable,
 )
+from .api import (
+    ChatOut,
+    ChatRequest,
+    HealthOut,
+    MemoryAction,
+    MemoryOut,
+    ModernMaterialIn,
+    SessionCreate,
+    SessionOut,
+    TurnOut,
+)
 from .release import (
     MANIFEST_SCHEMA_VERSION,
     SUPPORTED_SCHEMA_VERSIONS,
@@ -27,9 +38,17 @@ __all__ = [
     "MANIFEST_SCHEMA_VERSION",
     "SUPPORTED_SCHEMA_VERSIONS",
     "CharacterManifest",
+    "ChatOut",
+    "ChatRequest",
     "EvidenceRef",
+    "HealthOut",
     "ManifestError",
+    "MemoryAction",
+    "MemoryOut",
+    "ModernMaterialIn",
     "PersonaSection",
+    "SessionCreate",
+    "SessionOut",
     "SimulatedPeriod",
     "SourceAdapter",
     "SourceDocument",
@@ -37,5 +56,6 @@ __all__ = [
     "SourceHit",
     "SourceNotFound",
     "SourceUnavailable",
+    "TurnOut",
     "parse_manifest",
 ]

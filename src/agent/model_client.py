@@ -8,7 +8,7 @@ see SDK types. Retry policy is delegated to the SDK's built-in backoff via
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import cast
+from typing import Protocol, cast
 
 import openai
 from openai.types.chat import ChatCompletionMessageParam
@@ -60,13 +60,12 @@ class ModelRejected(ModelError):
     """The API refused the request (auth, bad request, other 4xx statuses)."""
 
 
-class ModelClient:
-    """Typed interface every model backend must satisfy."""
+class ModelClient(Protocol):
+    """Typed interface every model backend must satisfy; backends match structurally."""
 
     def complete(
         self, messages: Sequence[ChatMessage], *, temperature: float, max_tokens: int
-    ) -> CompletionResult:
-        raise NotImplementedError
+    ) -> CompletionResult: ...
 
 
 class DeepSeekClient:

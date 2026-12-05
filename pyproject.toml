@@ -89,6 +89,14 @@ disallow_untyped_defs = false
 module = "test_release"
 disallow_untyped_defs = false
 
+[[tool.mypy.overrides]]
+module = "test_api"
+disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = "test_openapi_drift"
+disallow_untyped_defs = false
+
 [tool.ruff]
 line-length = 100
 src = ["src", "tests"]
