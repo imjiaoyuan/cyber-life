@@ -6,7 +6,7 @@ every proposal here goes through a real session+turn first.
 
 import pytest
 
-from agent.memory import MemoryNotFound, MemoryService
+from agent.memory import MemoryNotFound, MemoryService, MemoryStateConflict
 from agent.store.repos import MemoryRepo, SessionRepo, TurnRepo
 from agent.store.schema import MemoryRow, SessionRow, Store, TurnRow
 
@@ -69,6 +69,40 @@ def test_confirm_and_withdraw_transitions(store):
     assert confirmed.decided_at is not None
     withdrawn = service.withdraw(row.memory_id)
     assert withdrawn.status == "withdrawn"
+
+
+def test_withdrawn_memory_cannot_be_reconfirmed(store):
+    service = make_service(store)
+    [row] = service.propose_from_turn("u1", "su-shi", user_turn(store, "请记住我喜欢喝龙井茶。"))
+    withdrawn = service.withdraw(row.memory_id)
+    with pytest.raises(MemoryStateConflict, match="cannot be confirmed"):
+        service.confirm(row.memory_id)
+    assert MemoryRepo(store).get(row.memory_id) == withdrawn
+
+
+def test_repeated_withdraw_preserves_history_cutoff(store):
+    service = make_service(store)
+    [row] = service.propose_from_turn("u1", "su-shi", user_turn(store, "请记住我喜欢喝龙井茶。"))
+    withdrawn = service.withdraw(row.memory_id)
+    assert service.withdraw(row.memory_id) == withdrawn
+
+
+def test_confirm_detects_concurrent_withdrawal(store, monkeypatch):
+    repo = MemoryRepo(store)
+    service = MemoryService(repo)
+    [row] = service.propose_from_turn("u1", "su-shi", user_turn(store, "请记住我喜欢喝龙井茶。"))
+    original = repo.set_status
+
+    def withdraw_before_confirm(memory_id, status, *, decided_at):
+        original(memory_id, "withdrawn", decided_at=decided_at)
+        return original(memory_id, status, decided_at=decided_at)
+
+    monkeypatch.setattr(repo, "set_status", withdraw_before_confirm)
+    with pytest.raises(MemoryStateConflict, match="concurrently"):
+        service.confirm(row.memory_id)
+    persisted = repo.get(row.memory_id)
+    assert persisted is not None
+    assert persisted.status == "withdrawn"
 
 
 def test_unknown_memory_raises_memory_not_found(store):

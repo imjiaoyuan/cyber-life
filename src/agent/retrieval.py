@@ -2,7 +2,8 @@
 
 Evidence is scored by character-bigram overlap (the query-side counterpart of the
 trigram FTS used for memory storage). Modern material is guarded here, the last gate
-before untrusted user-provided text enters a prompt.
+before untrusted user-provided text enters a prompt. Summaries become required blocks:
+composed context must not silently lose confirmed conversation history.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from contracts.topic import TopicMaterial
 
 from .context import DynamicBlock
 from .safety import guard_untrusted_fields
-from .store.schema import MemoryRow
+from .store.schema import MemoryRow, SummaryRow
 
 if TYPE_CHECKING:
     from .facade import ModernMaterial
@@ -46,6 +47,30 @@ def select_evidence(
             scored.append((score, ref))
     scored.sort(key=lambda item: (-item[0], _CONFIDENCE_RANK[item[1].confidence]))
     return [ref for _, ref in scored[:cap]]
+
+
+def summary_blocks(summaries: Sequence[SummaryRow]) -> list[DynamicBlock]:
+    """One required block per reinjectable summary, in the order given (oldest first).
+
+    Summaries are stored as independent batches, so every one of them is needed:
+    dropping the older ones would lose exactly the history the user expects the
+    character to remember. They are required because answering without them is a
+    silent context loss; if they do not fit the budget, composition fails explicitly.
+    ``source`` is the summary id and ``scope`` its session: they are rendered into the
+    block header and sent with the prompt to the model like every other block label,
+    but they are session-scoped identifiers, never public evidence citations.
+    """
+    return [
+        DynamicBlock(
+            category="summary",
+            source=row.summary_id,
+            scope=row.session_id,
+            text=row.text,
+            priority=0,
+            required=True,
+        )
+        for row in summaries
+    ]
 
 
 def blocks_for(

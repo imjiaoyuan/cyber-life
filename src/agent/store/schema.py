@@ -41,7 +41,7 @@ class TurnRow:
     session_id: str
     role: str  # "user" | "assistant"
     text: str
-    citation_ids: str  # JSON list of claim ids / "modern:<url>"
+    citation_ids: str  # JSON list of supplied claim ids / topic:<url> / modern:<url>
     prompt_tokens: int | None
     completion_tokens: int | None
     model: str | None

@@ -16,6 +16,7 @@ from agent import (
     CharacterMismatch,
     ContextBudgetError,
     MemoryNotFound,
+    MemoryStateConflict,
     ModelError,
     OutputPolicyViolation,
     SessionNotFound,
@@ -231,11 +232,15 @@ def list_memories(
     return memories
 
 
-@router.post("/memories/{memory_id}/confirm", response_model=MemoryOut)
+@router.post(
+    "/memories/{memory_id}/confirm",
+    response_model=MemoryOut,
+    responses={409: {"description": "Withdrawn memory cannot be reconfirmed"}},
+)
 def confirm_memory(memory_id: str, payload: MemoryAction, request: Request) -> MemoryOut:
     try:
         row = _core(request).confirm_memory(memory_id, payload.user_id)
-    except (MemoryNotFound, UserMismatch) as exc:
+    except (MemoryNotFound, MemoryStateConflict, UserMismatch) as exc:
         raise as_http_error(exc) from exc
     logger.info("memory confirmed memory=%s", row.memory_id)
     return MemoryOut.model_validate(row)

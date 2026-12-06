@@ -6,11 +6,19 @@ HTTP surface. Log lines carry ids and counts only — never message text, never 
 api key.
 
 Chat flow order (docs/agent-core-seams.md): authorize the session and pinned version,
-preflight required material, then save the accepted user turn (a model failure leaves
-it traceable with no assistant turn), recall memory and select evidence, summarize
-once the unsummarized window reaches the threshold, compose budgeted messages, enforce the
-output policy (violations raise OutputPolicyViolation, never silently repaired), save
-the assistant turn with citations and real token usage, then propose memory candidates.
+resolve this user–character withdrawal cutoff, preflight required material (the
+reinjectable summaries included), then save the accepted user turn (a model failure
+leaves it traceable with no assistant turn), recall memory and select evidence,
+summarize once the unsummarized window reaches the threshold, compose budgeted messages
+with every still-valid summary, enforce the output policy (violations raise
+OutputPolicyViolation, never silently repaired), save the assistant turn with citations
+and real token usage, then propose memory candidates.
+
+Withdrawal is a hard history cutoff: turns this user and character created before the
+latest withdrawal never re-enter a prompt or a new summary, and summaries covering any
+such turn are neither used for generation nor allowed to hide their still-eligible
+turns. Matching memories are excluded by the repo. Nothing is deleted and no model call
+happens at withdrawal time.
 """
 
 import json
@@ -27,7 +35,7 @@ from .log import get_logger
 from .memory import MemoryNotFound, MemoryService
 from .model_client import ModelClient, ModelError
 from .persona import compose_prefix
-from .retrieval import blocks_for, select_evidence
+from .retrieval import blocks_for, select_evidence, summary_blocks
 from .safety import SIMULATION_LABEL, check_output, guard_untrusted_fields
 from .store.migrations import apply_migrations
 from .store.repos import MemoryRepo, SessionRepo, SummaryRepo, TopicRepo, TurnRepo
@@ -80,6 +88,11 @@ class CharacterMismatch(Exception):
 
 class OutputPolicyViolation(Exception):
     """The model answer violated the output policy; it is never silently repaired."""
+
+
+def _unique(items: list[str]) -> tuple[str, ...]:
+    """Deduplicate while keeping first-seen order (dict preserves insertion order)."""
+    return tuple(dict.fromkeys(items))
 
 
 @dataclass(frozen=True)
@@ -144,12 +157,18 @@ def _topic_material(row: TopicRow) -> TopicMaterial:
 
 @dataclass(frozen=True)
 class ChatResult:
-    """One completed dialogue turn with citations, usage, and proposed memories."""
+    """One completed dialogue turn with citations, usage, and proposed memories.
+
+    ``citations`` only names material that was actually sent with this request —
+    evidence claim ids plus topic:/modern: source urls. A citation is a provenance
+    label for the prompt, not a claim that the source text was verified, and each
+    label appears once, in first-seen order.
+    """
 
     session_id: str
     turn_id: str
     answer: str
-    citations: tuple[str, ...]  # evidence claim_ids, plus topic:/modern: source urls
+    citations: tuple[str, ...]
     memory_candidates: tuple[MemoryRow, ...]
     prompt_tokens: int
     completion_tokens: int
@@ -249,11 +268,16 @@ class AgentCore:
 
         topic_row = self._topics.get(session_id)
         topic = _topic_material(topic_row) if topic_row is not None else None
-        # Reject invalid or impossible required context before persisting a question.
-        # Later model failures still leave the accepted user turn traceable.
+        # The cutoff is resolved once per request and used for turns, summaries, and
+        # recall, so all three views of this user–character history agree.
+        cutoff = self._memory_repo.withdrawal_cutoff(user_id, session.character_id)
+        # Reject invalid or impossible required context before persisting a question:
+        # the summaries that will be reinjected are required blocks too. Later model
+        # failures still leave the accepted user turn traceable.
         build_context(
             self._prefix,
-            blocks_for((), (), modern_material, topic=topic),
+            summary_blocks(self._summaries.list_for_session(session_id, cutoff=cutoff))
+            + blocks_for((), (), modern_material, topic=topic),
             (),
             text,
             self._prompt_budget(),
@@ -277,15 +301,21 @@ class AgentCore:
             user_id, session.character_id, text, cap=self._config.memory_recall_cap
         )
         evidence = select_evidence(self._manifest.evidence_index, text)
-        blocks = blocks_for(evidence, memories, modern_material, topic=topic)
 
+        # Summaries are written before composing, never after saving the answer: a
+        # stored reply must not be reported as failed. The batch just stored is part
+        # of the context, so the summary list is read after this call — every valid
+        # summary is reinjected in order, because batches do not accumulate.
         self.maybe_summarize(session_id)
+        blocks = summary_blocks(
+            self._summaries.list_for_session(session_id, cutoff=cutoff)
+        ) + blocks_for(evidence, memories, modern_material, topic=topic)
 
-        # Recent raw turns = everything not covered by a summary, minus the turn just
-        # saved (its text is passed separately as current input, never duplicated).
+        # Recent raw turns = everything not covered by a still-trusted summary, minus
+        # the turn just saved (its text is passed separately as current input).
         recent = [
             turn
-            for turn in self._turns.unsummarized(session_id)
+            for turn in self._turns.unsummarized(session_id, cutoff=cutoff)
             if turn.turn_id != user_turn.turn_id
         ]
         built = build_context(self._prefix, blocks, recent, text, self._prompt_budget())
@@ -311,11 +341,11 @@ class AgentCore:
         included_evidence = {
             block.source for block in built.included_blocks if block.category == "evidence"
         }
-        citations = tuple(ref.claim_id for ref in evidence if ref.claim_id in included_evidence)
-        if topic is not None:
-            citations += (f"topic:{topic.url}",)
-        if modern_material is not None:
-            citations += (f"modern:{modern_material.url}",)
+        citations = _unique(
+            [ref.claim_id for ref in evidence if ref.claim_id in included_evidence]
+            + ([f"topic:{topic.url}"] if topic is not None else [])
+            + ([f"modern:{modern_material.url}"] if modern_material is not None else [])
+        )
         assistant_turn = self._turns.add(
             TurnRow(
                 turn_id="",  # generated by the repo
@@ -349,17 +379,23 @@ class AgentCore:
         )
 
     def maybe_summarize(self, session_id: str) -> SummaryRow | None:
-        """Summarize all but the newest 2 unsummarized turns once the threshold is met.
+        """Summarize all but the newest 2 eligible raw turns once the threshold is met.
 
-        Returns None when the session is under the threshold — summarization is
-        genuinely unnecessary there, not a masked failure (a missing session raises).
+        Returns None when there is nothing safe to summarize — under the threshold, or
+        a window emptied by the withdrawal cutoff — which is genuinely unnecessary
+        work, not a masked failure (a missing session raises). Turns before this
+        user–character cutoff are never summarized, so a summary cannot be written
+        from withdrawn interaction, and a summary invalidated by a later withdrawal
+        never blocks its still-eligible turns from being summarized again.
         """
-        if self._sessions.get(session_id) is None:
+        session = self._sessions.get(session_id)
+        if session is None:
             raise SessionNotFound(f"session not found: {session_id}")
-        unsummarized = self._turns.unsummarized(session_id)
-        if len(unsummarized) < self._config.summary_threshold_turns:
+        cutoff = self._memory_repo.withdrawal_cutoff(session.user_id, session.character_id)
+        eligible = self._turns.unsummarized(session_id, cutoff=cutoff)
+        if not eligible or len(eligible) < self._config.summary_threshold_turns:
             return None
-        to_summarize = unsummarized[:-_RECENT_KEEP]
+        to_summarize = eligible[:-_RECENT_KEEP]
         if not to_summarize:
             # A threshold ≤ 2 would otherwise store an empty-coverage summary.
             return None
@@ -383,12 +419,21 @@ class AgentCore:
         return row
 
     def confirm_memory(self, memory_id: str, user_id: str) -> MemoryRow:
-        """Confirm a memory the user owns; raises MemoryNotFound or UserMismatch."""
+        """Confirm a memory the user owns: MemoryNotFound, UserMismatch or
+        MemoryStateConflict (a withdrawn record is terminal — it stays withdrawn
+        and its history cutoff stays in force).
+        """
         self._require_owned_memory(memory_id, user_id)
         return self._memory.confirm(memory_id)
 
     def withdraw_memory(self, memory_id: str, user_id: str) -> MemoryRow:
-        """Withdraw a memory the user owns so it is never injected again."""
+        """Withdraw a memory the user owns so it is never injected again.
+
+        This is the history cutoff for the whole user–character pair, not just this
+        row: earlier turns stop entering prompts and summaries. It is idempotent —
+        withdrawing an already-withdrawn record returns it unchanged, so the cutoff
+        never moves — never calls the model, and deletes no history.
+        """
         self._require_owned_memory(memory_id, user_id)
         return self._memory.withdraw(memory_id)
 

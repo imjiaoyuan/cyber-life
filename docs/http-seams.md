@@ -13,14 +13,16 @@ Import direction is `api → agent → contracts`. The composition root (`create
 | POST `/api/v1/sessions/{sid}/chat` | `ChatRequest` | 200 `ChatOut` | see mapping |
 | GET `/api/v1/sessions/{sid}/turns?user_id=` | query | 200 `[TurnOut]` | 404 / 403 |
 | GET `/api/v1/users/{uid}/memories?status=&character_id=` | query | 200 `[MemoryOut]` | — |
-| POST `/api/v1/memories/{mid}/confirm` | `{user_id}` | 200 `MemoryOut` | 404 / 403 |
+| POST `/api/v1/memories/{mid}/confirm` | `{user_id}` | 200 `MemoryOut` | 404 / 403 / 409 withdrawn record |
 | POST `/api/v1/memories/{mid}/withdraw` | `{user_id}` | 200 `MemoryOut` | 404 / 403 |
 | GET `/api/v1/health` | — | `{status, character_id, persona_version}` | — |
 | GET `/api/v1/character` | — | public `CharacterOut` for the loaded release | — |
 | GET `/` | — | static `src/api/static/index.html` | — |
 | GET `/static/{path}` | — | local CSS/JS assets | 404 |
 
-Error mapping (typed exception → HTTP): `SessionNotFound`→404; `UserMismatch` /
+Withdrawal is idempotent and irreversible for an individual memory record. Reconfirming a withdrawn record raises `MemoryStateConflict` (409); a newly submitted statement may create a new candidate. Withdrawal also limits automatic historical context across this user's sessions for the same character; see README for its conservative cutoff and storage limitations.
+
+Error mapping (typed exception → HTTP): `MemoryStateConflict`→409; `SessionNotFound`→404; `UserMismatch` /
 `CharacterMismatch`→403; `OutputPolicyViolation`→422 with `{detail: "output_policy",
 violations: [...]}`; `ContextBudgetError`→413; `ModelTimeout` / `ModelUnavailable`→503;
 `ModelRejected` / `ModelError`→502; `ModernMaterial` construction errors
@@ -45,7 +47,7 @@ Pydantic v2 models, `extra="forbid"`, all fields typed:
   completion_tokens: int | None, model: str | None, created_at}`.
 - `MemoryAction {user_id: str}`.
 
-Turn `citation_ids` (JSON list string on the row) is parsed to `citations: list[str]`.
+Turn `citation_ids` (JSON list string on the row) is parsed to `citations: list[str]`. These are identifiers of materials supplied to the model after budgeting, not verified claim-by-claim citations: evidence claim IDs, then `topic:<url>` and `modern:<url>` when present. Memories and summaries are excluded; user turns have an empty list. Pinned topics are stored snapshots; per-turn modern material is not stored as a versioned snapshot.
 Route converts `facade.ModernMaterial` from `ModernMaterialIn`; construction errors are
 caught at the boundary and mapped to 422.
 

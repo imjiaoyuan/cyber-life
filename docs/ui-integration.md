@@ -21,7 +21,7 @@ Prerequisites: the environment configuration in `README.md`, an authorized chara
 7. Review proposed memories using **确认记忆** or **撤回记忆**. Candidates are not automatically trusted. Withdrawal is not physical deletion.
 8. Reload to reopen the active session. The sidebar lists session IDs saved by this browser, not a server-wide session directory. **新建话题会话** opens a new independent conversation; it does not copy old events, summaries, or turns.
 
-The existing core's stored summaries are not yet reinjected into chat. Once older turns are covered by a summary, their details leave the active prompt. Full long-context continuity and withdrawal-aware derived-context rebuilding remain unimplemented; the UI does not claim otherwise.
+Valid summary batches are reinjected as required context. They are lossy, and required-context budget overflow fails explicitly. Withdrawal uses a conservative user-and-character-wide history cutoff: pre-withdrawal dialogue, affected summaries, and old memories stop being automatically reused across sessions. The memory panel explains the continuity cost. History remains viewable; pinned topics and explicitly resubmitted material are not withdrawn. Already-running model requests cannot be cancelled by this operation. Selective provenance-aware erasure and complete deletion remain unimplemented.
 
 The interface uses the server's loaded character name, persona version, simulated period, and knowledge boundary. A session tied to a different character or persona version cannot silently continue using the current release. Restore the original release or open a new session.
 

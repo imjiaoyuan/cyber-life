@@ -12,6 +12,7 @@ from agent import (
     CharacterMismatch,
     ContextBudgetError,
     MemoryNotFound,
+    MemoryStateConflict,
     ModelError,
     ModernMaterial,
     OutputPolicyViolation,
@@ -45,6 +46,8 @@ def as_http_error(exc: Exception) -> HTTPException:
         return OutputPolicyError(_violations_from(exc))
     if isinstance(exc, UntrustedContentError):
         return HTTPException(status_code=422, detail=str(exc))
+    if isinstance(exc, MemoryStateConflict):
+        return HTTPException(status_code=409, detail=str(exc))
     if isinstance(exc, (SessionNotFound, MemoryNotFound)):
         return HTTPException(status_code=404, detail=str(exc))
     if isinstance(exc, (UserMismatch, CharacterMismatch)):

@@ -11,7 +11,7 @@ from .facade import (
     SessionNotFound,
     UserMismatch,
 )
-from .memory import MemoryNotFound
+from .memory import MemoryNotFound, MemoryStateConflict
 from .model_client import ModelError
 from .safety import UntrustedContentError
 
@@ -22,6 +22,7 @@ __all__ = [
     "CharacterMismatch",
     "ContextBudgetError",
     "MemoryNotFound",
+    "MemoryStateConflict",
     "ModelError",
     "ModernMaterial",
     "OutputPolicyViolation",

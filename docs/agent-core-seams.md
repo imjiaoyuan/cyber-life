@@ -54,7 +54,7 @@ class SourceAdapter(Protocol):
 
 ## src/contracts/release.py
 
-Manifest JSON (schema_version 2):
+Manifest JSON shape (schema_version 2; placeholders below are illustrative, not a loadable release):
 
 ```json
 {
@@ -70,14 +70,9 @@ Manifest JSON (schema_version 2):
 ```
 
 - `MANIFEST_SCHEMA_VERSION = 2`; `SUPPORTED_SCHEMA_VERSIONS = {1, 2}` (loader accepts N and N-1).
-- v1 differs from v2 only by missing `language`; parse normalizes v1 to `language="zh-CN"`
-  (explicit documented rule: v1 packages predate the language field; never a silent default
-  elsewhere).
+- v1 lacks `language`; parse normalizes it to `language="zh-CN"`. Historical v1 sections may omit `claim_ids`; v2 sections must provide nonempty evidence references. These are explicit legacy compatibility rules, not general defaults.
 - `confidence` ∈ {"high", "medium", "low"}. Empty `character_id`/`persona_sections` → error.
-- `parse_manifest(obj: Mapping[str, Any]) -> CharacterManifest`: strict — unknown top-level
-  keys rejected, missing required rejected, types checked, no defaults filled. Collect all
-  problems into one `ManifestError` message. `checksums` must be a Mapping containing
-  string values; the loader (not parse) verifies them.
+- `parse_manifest(obj: Mapping[str, Any]) -> CharacterManifest`: rejects unknown top-level and nested fields, duplicate section/claim identifiers, repeated or dangling evidence references, blank evidence text/source/period, and claim IDs using reserved `topic:`/`modern:` prefixes. Invalid types and structural problems are collected into `ManifestError`. `checksums` must contain string values; a supplied `persona_sha256` must be 64 lowercase hexadecimal characters. The loader requires that checksum and verifies the digest, still over concatenated persona section text only. These stricter validation rules may reject previously tolerated malformed v1/v2 packages; they do not establish human review, source licensing, full-manifest integrity, or release approval.
 - Dataclasses (frozen): `SimulatedPeriod(label: str, start: str | None, end: str | None)`,
   `EvidenceRef(claim_id, text, source_ref, confidence, period)`,
   `PersonaSection(key, title, text, claim_ids: tuple[str, ...])`,
@@ -143,16 +138,10 @@ idempotent; an applied version not in the list → `MigrationError`. On failure 
 `repos.py` — one place for row↔tuple mapping; repos take a `Store`:
 
 - `SessionRepo.add(row) -> SessionRow` (generates id/created_at), `get(session_id) -> SessionRow | None`.
-- `TurnRepo.add(row) -> TurnRow`, `list_for_session(session_id) -> list[TurnRow]` (created_at ASC),
-  `unsummarized(session_id) -> list[TurnRow]` (turns not covered by any summary), `count(session_id) -> int`.
-- `MemoryRepo.add(row) -> MemoryRow` (status "candidate", generates id/created_at),
-  `set_status(memory_id, status, *, decided_at)` (withdrawn/confirmed transitions),
-  `get(memory_id) -> MemoryRow | None`,
-  `recall(user_id, character_id, query: str, *, cap: int) -> list[MemoryRow]` — JOIN FTS5
-  `memory_fts MATCH query`, filter `status='confirmed'` AND `expires_at IS NULL OR expires_at > now`,
-  `ORDER BY created_at DESC` LIMIT cap. Trigram needs ≥3-char queries; short queries may
-  legitimately return [] (documented, not an error).
-- `SummaryRepo.add(row) -> SummaryRow`, `latest_for_session(session_id) -> SummaryRow | None`.
+- `TurnRepo.add(row) -> TurnRow`, `list_for_session(session_id) -> list[TurnRow]` (chronological, rowid tie-break), `unsummarized(session_id, *, cutoff: datetime | None = None) -> list[TurnRow]` (eligible turns not covered by a trusted summary), `count(session_id) -> int`. History listing remains unfiltered; automatic context selection supplies the withdrawal cutoff.
+- `MemoryRepo.add(row) -> MemoryRow`, `set_status(memory_id, status, *, decided_at) -> MemoryRow | None` (withdrawn is terminal, including concurrent updates), `get(memory_id) -> MemoryRow | None`.
+- `MemoryRepo.withdrawal_cutoff(user_id, character_id) -> datetime | None` resolves the latest withdrawal decision. Missing decision timestamps in withdrawn records fail explicitly. `recall(user_id, character_id, query, *, cap, cutoff=None)` automatically resolves a cutoff when omitted, joins FTS5, and filters confirmation, expiry, memory creation time and source-turn creation time before applying the cap. Comparisons parse aware timestamps rather than relying on textual ISO order. Trigram needs ≥3-character queries; a short query may legitimately match nothing.
+- `SummaryRepo.add(row) -> SummaryRow` rejects empty coverage; `list_for_session(session_id, *, cutoff=None) -> list[SummaryRow]` returns all valid batches chronologically. A batch covering a disqualified or missing turn is excluded as a whole; its remaining eligible turns return to the raw window. `latest_for_session(session_id)` remains available, but is insufficient for dialogue continuation.
 
 Schema (`migrations/001_init.sql`): tables above with FKs
 (`turns.session_id → sessions ON DELETE CASCADE`, `summaries.session_id → sessions ON
@@ -265,7 +254,7 @@ class MemoryService:
     def __init__(self, repo: MemoryRepo) -> None
     def propose_from_turn(self, user_id, character_id, turn: TurnRow) -> list[MemoryRow]
     def recall(self, user_id, character_id, query: str) -> list[MemoryRow]
-    def confirm(self, memory_id: str) -> MemoryRow        # raises MemoryNotFound
+    def confirm(self, memory_id: str) -> MemoryRow        # MemoryNotFound / MemoryStateConflict
     def withdraw(self, memory_id: str) -> MemoryRow
 ```
 
@@ -297,7 +286,7 @@ class ModernMaterial: title: str; url: str; retrieved_at: str; text: str   # use
 @dataclass(frozen=True)
 class ChatResult:
     session_id: str; turn_id: str; answer: str
-    citations: tuple[str, ...]            # retained claim_ids, topic:<url>, modern:<url>
+    citations: tuple[str, ...]            # supplied material IDs, not claim-level verification
     memory_candidates: tuple[MemoryRow, ...]
     prompt_tokens: int; completion_tokens: int
 
@@ -313,14 +302,16 @@ class AgentCore:
     def withdraw_memory(self, memory_id: str, user_id: str) -> MemoryRow
 ```
 
-Errors: `SessionNotFound`, `UserMismatch`, `CharacterMismatch`, `MemoryNotFound`,
+Errors: `SessionNotFound`, `UserMismatch`, `CharacterMismatch`, `MemoryNotFound`, `MemoryStateConflict`,
 `OutputPolicyViolation`, plus re-exported `ContextBudgetError`, `ModelError`.
 
 `create_session` validates untrusted topic metadata/text and estimates whether required topic context can fit before atomically inserting the session and snapshot. Migration 002 stores immutable `session_topics`; old sessions retain `topic=None`. `get_topic` checks session ownership. The shared frozen `TopicMaterial` contract is defined in `contracts/topic.py`; see the HTTP reference for its fields and authorization validation.
 
 `chat` flow: load session and verify user, character ID **and persona version** → load topic → validate required material and preflight its budget before saving the user turn → save accepted user input → recall memories and select evidence → `maybe_summarize` when unsummarized turns reach the threshold → compose with `context.build_context` → call model → require `【模拟观点】` when topic or modern material exists → enforce output policy → save assistant turn with retained context-source IDs and actual usage → propose memory candidates. Model failures leave the accepted user turn traceable, with no fabricated assistant turn. Required-context validation failures happen before saving the input.
 
-`maybe_summarize` stores coverage IDs and calls the model at temperature 0.2 with speaker/time/uncertainty/source constraints. **Known pre-existing limitation:** stored summaries are not yet reinjected into chat; covered old turns leave the active prompt. Full long-context continuity and withdrawal-aware derived-context rebuilding are not complete and must not be represented as finished by this UI integration.
+`maybe_summarize` stores coverage IDs and calls the model at temperature 0.2 with speaker/time/uncertainty/source constraints. Valid summary batches are reinjected chronologically as required context, not just the latest batch. Required summaries that cannot fit cause an explicit budget error. Summaries are lossy, not verified historical evidence.
+
+Withdrawal establishes a conservative user-and-character-wide cutoff: older raw dialogue, affected summaries, and old memory records are excluded from subsequent automatic context selection across sessions. This avoids assistant paraphrases and summaries reintroducing withdrawn material without claiming fine-grained provenance. Storage and history listing are unchanged; pinned topics and explicitly supplied material remain authorized separately. In-flight requests are not cancelled and concurrent revocation is not guaranteed. A withdrawn record cannot be reconfirmed (`MemoryStateConflict`); repeating withdrawal preserves its cutoff. Selective derived-data erasure remains future work.
 
 Single-user assumption (v1): `user_id` is caller-supplied and only checked for match;
 documented in the module docstring — real auth is Part 1's surface.

@@ -79,6 +79,17 @@ def _chat(
     return http.post(f"{SESSIONS}/{session_id}/chat", json=payload)
 
 
+def test_confirm_withdrawn_memory_returns_conflict(http):
+    memory_id = _candidate_id(http)
+    url = f"/api/v1/memories/{memory_id}"
+    withdrawn = http.post(f"{url}/withdraw", json={"user_id": "u1"})
+    assert withdrawn.status_code == 200
+    rejected = http.post(f"{url}/confirm", json={"user_id": "u1"})
+    assert rejected.status_code == 409
+    repeated = http.post(f"{url}/withdraw", json={"user_id": "u1"})
+    assert repeated.json() == withdrawn.json()
+
+
 def _candidate_id(http: TestClient) -> str:
     """Run one turn with an explicit statement so a memory candidate exists."""
     session_id = _create_session(http)

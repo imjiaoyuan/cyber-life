@@ -1,8 +1,9 @@
-"""Store: migrations, repositories, FK actions, and FTS recall filters."""
+"""Store: migrations, repositories, FK actions, FTS recall filters, and cutoffs."""
 
 import json
 import sqlite3
 import threading
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -28,7 +29,9 @@ def make_session(repo: SessionRepo, user: str = "u1", character: str = "su-shi")
     )
 
 
-def make_turn(repo: TurnRepo, session_id: str, text: str = "内容", role: str = "user") -> TurnRow:
+def make_turn(
+    repo: TurnRepo, session_id: str, text: str = "内容", role: str = "user", created_at: str = ""
+) -> TurnRow:
     return repo.add(
         TurnRow(
             turn_id="",
@@ -39,7 +42,7 @@ def make_turn(repo: TurnRepo, session_id: str, text: str = "内容", role: str =
             prompt_tokens=None,
             completion_tokens=None,
             model=None,
-            created_at="",
+            created_at=created_at,
         )
     )
 
@@ -51,6 +54,9 @@ def make_memory(
     content: str = "我最喜欢喝龙井茶",
     status: str = "confirmed",
     expires_at: str | None = None,
+    source_turn_id: str | None = None,
+    created_at: str = "",
+    decided_at: str | None = None,
 ) -> MemoryRow:
     return repo.add(
         MemoryRow(
@@ -60,9 +66,9 @@ def make_memory(
             scope="user",
             content=content,
             status=status,
-            source_turn_id=None,
-            created_at="",
-            decided_at=None,
+            source_turn_id=source_turn_id,
+            created_at=created_at,
+            decided_at=decided_at,
             expires_at=expires_at,
         )
     )
@@ -192,12 +198,96 @@ def test_memory_status_transitions(store: Store) -> None:
     assert withdrawn.status == "withdrawn"
 
 
+def test_set_status_never_rewrites_a_withdrawn_record(store: Store) -> None:
+    memories = MemoryRepo(store)
+    row = make_memory(memories, status="candidate")
+    withdrawn = memories.set_status(row.memory_id, "withdrawn", decided_at=PAST)
+    assert withdrawn is not None
+
+    # A confirmation racing the withdrawal must not overwrite it: status and
+    # decided_at are frozen, so the history cutoff can never move backwards.
+    after = memories.set_status(row.memory_id, "confirmed", decided_at=FUTURE)
+    assert after == withdrawn
+    assert memories.get(row.memory_id) == withdrawn
+
+
+def test_withdrawal_cutoff_takes_the_latest_decision_and_is_scoped(store: Store) -> None:
+    memories = MemoryRepo(store)
+    assert memories.withdrawal_cutoff("u1", "su-shi") is None
+
+    first = make_memory(memories, status="candidate")
+    memories.set_status(first.memory_id, "withdrawn", decided_at="2026-01-01T00:00:00+00:00")
+    assert memories.withdrawal_cutoff("u1", "su-shi") == datetime(2026, 1, 1, tzinfo=UTC)
+
+    second = make_memory(memories, status="candidate")
+    memories.set_status(second.memory_id, "withdrawn", decided_at="2026-03-01T01:00:00+01:00")
+    # 2026-03-01T01:00+01:00 is 2026-03-01T00:00Z, later than the first decision.
+    assert memories.withdrawal_cutoff("u1", "su-shi") == datetime(2026, 3, 1, tzinfo=UTC)
+    assert memories.withdrawal_cutoff("u2", "su-shi") is None
+    assert memories.withdrawal_cutoff("u1", "other-char") is None
+
+
+def test_withdrawal_cutoff_fails_closed_without_a_decision_time(store: Store) -> None:
+    memories = MemoryRepo(store)
+    make_memory(memories, status="withdrawn", decided_at=None)
+    with pytest.raises(ValueError, match="decided_at"):
+        memories.withdrawal_cutoff("u1", "su-shi")
+    # Recall looks the cutoff up itself, so it cannot silently skip the withdrawal.
+    with pytest.raises(ValueError, match="decided_at"):
+        memories.recall("u1", "su-shi", "我最喜欢喝龙井茶", cap=5)
+
+
+def test_recall_excludes_records_from_before_the_cutoff(store: Store) -> None:
+    sessions = SessionRepo(store)
+    turns = TurnRepo(store)
+    memories = MemoryRepo(store)
+    session = make_session(sessions)
+    old_turn = make_turn(
+        turns, session.session_id, "旧来源", created_at="2026-01-01T00:00:00+00:00"
+    )
+    new_turn = make_turn(
+        turns, session.session_id, "新来源", created_at="2026-03-01T00:00:00+00:00"
+    )
+    old = make_memory(
+        memories,
+        content="我最喜欢喝龙井茶",
+        source_turn_id=old_turn.turn_id,
+        created_at="2026-01-02T00:00:00+00:00",
+    )
+    free_old = make_memory(
+        memories, content="过去喜欢喝龙井茶", created_at="2026-01-02T00:00:00+00:00"
+    )
+    new = make_memory(
+        memories,
+        content="现在也喜欢喝龙井茶",
+        source_turn_id=new_turn.turn_id,
+        created_at="2026-03-02T00:00:00+00:00",
+    )
+    free_new = make_memory(
+        memories, content="以后还是喝龙井茶", created_at="2026-03-02T00:00:00+00:00"
+    )
+
+    everything = memories.recall("u1", "su-shi", "龙井茶", cap=10)
+    assert [row.memory_id for row in everything] == [
+        free_new.memory_id,
+        new.memory_id,
+        free_old.memory_id,
+        old.memory_id,
+    ]
+
+    cutoff = datetime(2026, 2, 1, tzinfo=UTC)
+    kept = memories.recall("u1", "su-shi", "龙井茶", cap=10, cutoff=cutoff)
+    # Both older records are out: one by its own creation time, one by its source
+    # turn; a record without a source turn is only recallable when it is newer.
+    assert [row.memory_id for row in kept] == [free_new.memory_id, new.memory_id]
+
+
 def test_recall_filters_status_owner_and_expiry(store: Store) -> None:
     memories = MemoryRepo(store)
     owned = make_memory(memories, content="我最喜欢喝龙井茶", status="confirmed")
     make_memory(memories, content="我也最喜欢喝龙井茶", status="candidate")
     make_memory(memories, user="u2", content="别人最喜欢喝龙井茶", status="confirmed")
-    make_memory(memories, content="撤回的龙井茶记忆", status="withdrawn")
+    make_memory(memories, content="撤回的龙井茶记忆", status="withdrawn", decided_at=PAST)
     make_memory(memories, content="过期的我最喜欢喝龙井茶", status="confirmed", expires_at=PAST)
     unexpired = make_memory(
         memories,
@@ -225,15 +315,126 @@ def test_recall_short_query_legitimately_matches_nothing(store: Store) -> None:
     assert memories.recall("u1", "su-shi", "茶", cap=5) == []
 
 
-def test_summary_round_trip_and_latest(store: Store) -> None:
+def test_turn_ordering_uses_real_times_not_text(store: Store) -> None:
+    session = make_session(SessionRepo(store))
+    turns = TurnRepo(store)
+    # 00:30+01:00 is 23:30Z, earlier than 00:00Z the same day, yet sorts later as text.
+    earlier = make_turn(turns, session.session_id, "先发生", created_at="2026-01-01T00:30:00+01:00")
+    later = make_turn(turns, session.session_id, "后发生", created_at="2026-01-01T00:00:00+00:00")
+    assert [t.turn_id for t in turns.list_for_session(session.session_id)] == [
+        earlier.turn_id,
+        later.turn_id,
+    ]
+
+
+def test_unsummarized_cutoff_compares_datetimes_not_strings(store: Store) -> None:
+    session = make_session(SessionRepo(store))
+    turns = TurnRepo(store)
+    before = make_turn(turns, session.session_id, "撤回前", created_at="2026-01-31T23:00:00+02:00")
+    after = make_turn(turns, session.session_id, "撤回后", created_at="2026-02-01T01:00:00+00:00")
+    assert [t.turn_id for t in turns.unsummarized(session.session_id)] == [
+        before.turn_id,
+        after.turn_id,
+    ]
+    # 23:00+02:00 is 21:00Z, before this cutoff; a text comparison would keep it.
+    cutoff = datetime(2026, 1, 31, 22, 0, tzinfo=UTC)
+    assert [t.turn_id for t in turns.unsummarized(session.session_id, cutoff=cutoff)] == [
+        after.turn_id
+    ]
+
+
+def test_summary_covering_a_disqualified_turn_is_dropped_and_its_turns_return(
+    store: Store,
+) -> None:
     sessions = SessionRepo(store)
+    turns = TurnRepo(store)
     summaries = SummaryRepo(store)
     session = make_session(sessions)
+    old = make_turn(turns, session.session_id, "撤回前", created_at="2026-01-01T00:00:00+00:00")
+    fresh = make_turn(turns, session.session_id, "撤回后", created_at="2026-03-01T00:00:00+00:00")
+    summary = summaries.add(
+        SummaryRow(
+            summary_id="",
+            session_id=session.session_id,
+            covers_turn_ids=json.dumps([old.turn_id, fresh.turn_id]),
+            text="跨批摘要",
+            model="fake-model",
+            created_at="2026-03-02T00:00:00+00:00",
+        )
+    )
+    assert [row.summary_id for row in summaries.list_for_session(session.session_id)] == [
+        summary.summary_id
+    ]
+    assert turns.unsummarized(session.session_id) == []
+
+    cutoff = datetime(2026, 2, 1, tzinfo=UTC)
+    # The summary covers a withdrawn turn, so it can never be reinjected; the turn
+    # that is still eligible must come back as raw context instead of being lost.
+    assert summaries.list_for_session(session.session_id, cutoff=cutoff) == []
+    assert [t.turn_id for t in turns.unsummarized(session.session_id, cutoff=cutoff)] == [
+        fresh.turn_id
+    ]
+
+
+def test_summary_ordering_uses_real_times_not_text(store: Store) -> None:
+    sessions = SessionRepo(store)
+    turns = TurnRepo(store)
+    summaries = SummaryRepo(store)
+    session = make_session(sessions)
+    later = make_turn(turns, session.session_id, "甲", created_at="2026-01-01T00:00:00+00:00")
+    earlier = make_turn(turns, session.session_id, "乙", created_at="2026-01-01T00:30:00+01:00")
+    first = summaries.add(
+        SummaryRow(
+            summary_id="",
+            session_id=session.session_id,
+            covers_turn_ids=json.dumps([later.turn_id]),
+            text="后写的时间戳更早",
+            model="fake-model",
+            created_at="2026-01-01T00:30:00+01:00",
+        )
+    )
+    second = summaries.add(
+        SummaryRow(
+            summary_id="",
+            session_id=session.session_id,
+            covers_turn_ids=json.dumps([earlier.turn_id]),
+            text="后写的时间戳更晚",
+            model="fake-model",
+            created_at="2026-01-01T00:00:00+00:00",
+        )
+    )
+    assert [row.summary_id for row in summaries.list_for_session(session.session_id)] == [
+        first.summary_id,
+        second.summary_id,
+    ]
+
+
+def test_summary_rejects_empty_coverage(store: Store) -> None:
+    session = make_session(SessionRepo(store))
+    with pytest.raises(ValueError, match="at least one turn"):
+        SummaryRepo(store).add(
+            SummaryRow(
+                summary_id="",
+                session_id=session.session_id,
+                covers_turn_ids=json.dumps([]),
+                text="空摘要",
+                model="fake-model",
+                created_at="",
+            )
+        )
+
+
+def test_summary_round_trip_and_latest(store: Store) -> None:
+    sessions = SessionRepo(store)
+    turns = TurnRepo(store)
+    summaries = SummaryRepo(store)
+    session = make_session(sessions)
+    covered = [make_turn(turns, session.session_id, f"第{i}条") for i in range(2)]
     s1 = summaries.add(
         SummaryRow(
             summary_id="",
             session_id=session.session_id,
-            covers_turn_ids=json.dumps(["a"]),
+            covers_turn_ids=json.dumps([covered[0].turn_id]),
             text="第一份",
             model="fake-model",
             created_at="",
@@ -243,7 +444,7 @@ def test_summary_round_trip_and_latest(store: Store) -> None:
         SummaryRow(
             summary_id="",
             session_id=session.session_id,
-            covers_turn_ids=json.dumps(["b"]),
+            covers_turn_ids=json.dumps([covered[1].turn_id]),
             text="第二份",
             model="fake-model",
             created_at="",

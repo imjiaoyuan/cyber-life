@@ -344,6 +344,9 @@
               }
             }
           },
+          "409": {
+            "description": "Withdrawn memory cannot be reconfirmed"
+          },
           "422": {
             "description": "Validation Error",
             "content": {

@@ -3,7 +3,7 @@
 with all problems collected into one ManifestError."""
 
 import hashlib
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -147,3 +147,164 @@ def test_unsupported_future_schema_version_rejected() -> None:
     manifest_dict["schema_version"] = 3
     with pytest.raises(ManifestError):
         parse_manifest(manifest_dict)
+
+
+def test_non_mapping_manifest_rejected() -> None:
+    with pytest.raises(ManifestError):
+        parse_manifest(cast(Any, [base_manifest()]))
+
+
+def test_unknown_nested_period_key_rejected() -> None:
+    manifest_dict = base_manifest()
+    manifest_dict["simulated_period"]["era"] = "北宋"
+    with pytest.raises(ManifestError) as excinfo:
+        parse_manifest(manifest_dict)
+    assert "era" in str(excinfo.value)
+
+
+def test_unknown_nested_section_key_rejected() -> None:
+    manifest_dict = base_manifest()
+    manifest_dict["persona_sections"][0]["priority"] = 1
+    with pytest.raises(ManifestError) as excinfo:
+        parse_manifest(manifest_dict)
+    assert "priority" in str(excinfo.value)
+
+
+def test_unknown_nested_evidence_key_rejected() -> None:
+    manifest_dict = base_manifest()
+    manifest_dict["evidence_index"][0]["quote"] = "苏轼"
+    with pytest.raises(ManifestError) as excinfo:
+        parse_manifest(manifest_dict)
+    assert "quote" in str(excinfo.value)
+
+
+def test_duplicate_section_key_rejected() -> None:
+    manifest_dict = base_manifest()
+    manifest_dict["persona_sections"][1]["key"] = "identity"
+    with pytest.raises(ManifestError) as excinfo:
+        parse_manifest(manifest_dict)
+    assert "duplicate" in str(excinfo.value)
+    assert "identity" in str(excinfo.value)
+
+
+def test_duplicate_claim_id_rejected() -> None:
+    manifest_dict = base_manifest()
+    manifest_dict["evidence_index"].append(dict(manifest_dict["evidence_index"][0]))
+    with pytest.raises(ManifestError) as excinfo:
+        parse_manifest(manifest_dict)
+    assert "duplicate" in str(excinfo.value)
+    assert "c1" in str(excinfo.value)
+
+
+def test_duplicate_claim_id_within_section_rejected() -> None:
+    manifest_dict = base_manifest()
+    manifest_dict["persona_sections"][0]["claim_ids"] = ["c1", "c1"]
+    with pytest.raises(ManifestError) as excinfo:
+        parse_manifest(manifest_dict)
+    assert "repeats" in str(excinfo.value)
+
+
+def test_dangling_section_claim_id_rejected() -> None:
+    manifest_dict = base_manifest()
+    manifest_dict["persona_sections"][0]["claim_ids"] = ["c1", "c9"]
+    with pytest.raises(ManifestError) as excinfo:
+        parse_manifest(manifest_dict)
+    assert "unknown claim ids" in str(excinfo.value)
+    assert "c9" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("field", ["text", "source_ref", "period"])
+def test_empty_evidence_field_rejected(field: str) -> None:
+    manifest_dict = base_manifest()
+    manifest_dict["evidence_index"][0][field] = "   "
+    with pytest.raises(ManifestError) as excinfo:
+        parse_manifest(manifest_dict)
+    assert field in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "claim_id", ["topic:https://example.com/q", "modern:https://example.com/n"]
+)
+def test_evidence_claim_id_rejects_reserved_citation_prefix(claim_id: str) -> None:
+    manifest_dict = base_manifest()
+    manifest_dict["evidence_index"][0]["claim_id"] = claim_id
+    manifest_dict["persona_sections"][0]["claim_ids"] = [claim_id]
+    with pytest.raises(ManifestError) as excinfo:
+        parse_manifest(manifest_dict)
+    assert "reserved citation prefix" in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "digest",
+    [
+        "",
+        "deadbeef",
+        "80606AD4F473E0218166097F4E0258E02AFFD69D0B901E5815A24D9F8E0713B2",
+        "80606ad4f473e0218166097f4e0258e02affd69d0b901e5815a24d9f8e0713b2extra",
+        "z" * 64,
+        "80606ad4f473e0218166097f4e0258e02affd69d0b901e5815a24d9f8e0713b2\n",
+    ],
+)
+def test_persona_checksum_format_rejected(digest: str) -> None:
+    manifest_dict = base_manifest()
+    manifest_dict["checksums"]["persona_sha256"] = digest
+    with pytest.raises(ManifestError) as excinfo:
+        parse_manifest(manifest_dict)
+    assert "persona_sha256" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("confidence", [["high"], {"level": "high"}, None])
+def test_unhashable_confidence_raises_manifest_error(confidence: Any) -> None:
+    manifest_dict = base_manifest()
+    manifest_dict["evidence_index"][0]["confidence"] = confidence
+    with pytest.raises(ManifestError) as excinfo:
+        parse_manifest(manifest_dict)
+    assert "confidence" in str(excinfo.value)
+
+
+def test_v2_missing_claim_ids_rejected() -> None:
+    manifest_dict = base_manifest()
+    del manifest_dict["persona_sections"][1]["claim_ids"]
+    with pytest.raises(ManifestError) as excinfo:
+        parse_manifest(manifest_dict)
+    assert "claim_ids" in str(excinfo.value)
+
+
+def test_v2_empty_claim_ids_rejected() -> None:
+    manifest_dict = base_manifest()
+    manifest_dict["persona_sections"][0]["claim_ids"] = []
+    with pytest.raises(ManifestError) as excinfo:
+        parse_manifest(manifest_dict)
+    assert "claim_ids must not be empty" in str(excinfo.value)
+
+
+def test_v1_without_claim_ids_still_parses() -> None:
+    manifest_dict = base_manifest()
+    manifest_dict["schema_version"] = 1
+    del manifest_dict["language"]
+    for section in manifest_dict["persona_sections"]:
+        del section["claim_ids"]
+    manifest = parse_manifest(manifest_dict)
+    assert manifest.schema_version == 1
+    assert [section.claim_ids for section in manifest.persona_sections] == [(), ()]
+
+
+def test_v1_with_empty_claim_ids_still_parses() -> None:
+    manifest_dict = base_manifest()
+    manifest_dict["schema_version"] = 1
+    del manifest_dict["language"]
+    for section in manifest_dict["persona_sections"]:
+        section["claim_ids"] = []
+    manifest = parse_manifest(manifest_dict)
+    assert manifest.schema_version == 1
+    assert [section.claim_ids for section in manifest.persona_sections] == [(), ()]
+
+
+def test_v1_manifest_still_checks_claim_references() -> None:
+    manifest_dict = base_manifest()
+    manifest_dict["schema_version"] = 1
+    del manifest_dict["language"]
+    manifest_dict["persona_sections"][0]["claim_ids"] = ["c9"]
+    with pytest.raises(ManifestError) as excinfo:
+        parse_manifest(manifest_dict)
+    assert "unknown claim ids" in str(excinfo.value)

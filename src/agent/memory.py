@@ -33,6 +33,10 @@ class MemoryNotFound(Exception):
     """No memory record exists under the given id."""
 
 
+class MemoryStateConflict(Exception):
+    """A withdrawn memory cannot be reactivated; submit a new statement instead."""
+
+
 class MemoryService:
     """Candidate extraction, recall, and confirm/withdraw transitions over MemoryRepo."""
 
@@ -84,7 +88,7 @@ class MemoryService:
         return self._repo.recall(user_id, character_id, query, cap=cap)
 
     def confirm(self, memory_id: str) -> MemoryRow:
-        """Mark a memory confirmed so it becomes injectable; raises MemoryNotFound."""
+        """Confirm a candidate; withdrawn records raise MemoryStateConflict."""
         return self._set_status(memory_id, "confirmed")
 
     def withdraw(self, memory_id: str) -> MemoryRow:
@@ -92,12 +96,22 @@ class MemoryService:
         return self._set_status(memory_id, "withdrawn")
 
     def _set_status(self, memory_id: str, status: str) -> MemoryRow:
-        if self._repo.get(memory_id) is None:
+        existing = self._repo.get(memory_id)
+        if existing is None:
             raise MemoryNotFound(f"memory not found: {memory_id}")
-        self._repo.set_status(memory_id, status, decided_at=utc_now_iso())
-        row = self._repo.get(memory_id)
+        if existing.status == "withdrawn":
+            if status == "confirmed":
+                raise MemoryStateConflict(
+                    "withdrawn memory cannot be confirmed; submit a new statement"
+                )
+            return existing
+        row = self._repo.set_status(memory_id, status, decided_at=utc_now_iso())
         if row is None:
             # The row existed moments ago; reaching this means the store broke its
             # own contract, so fail loudly instead of returning a fabricated row.
             raise MemoryNotFound(f"memory disappeared during status update: {memory_id}")
+        if row.status != status:
+            raise MemoryStateConflict(
+                "memory state changed concurrently; withdrawn records cannot be reactivated"
+            )
         return row

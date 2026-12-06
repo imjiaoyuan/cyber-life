@@ -4,7 +4,7 @@ A source-grounded historical-persona dialogue system with an archive-style web i
 
 **Runnable scope:** manually provided, authorized topic snapshots; one loaded character release; persistent conversations; source identifiers; explicit memory review. The browser can reopen its sessions after a reload. All generated content remains inside the product and is labeled as AI simulation.
 
-**Not implemented:** automatic Zhihu import or live search, reviewed production character packages, character switching, multiplayer authentication, validated playthrough events, follow-up posts, closing chronicles, withdrawal-aware long-context continuation, or complete data deletion. The upload's overseas-analysis rules, mock search, scripted dual-agent theatre, shop, and points are not wired into the application. See [integration decisions and usage](docs/ui-integration.md), `AGENTS.md` for ownership, and `docs/http-seams.md` for the HTTP contract.
+**Not implemented:** automatic Zhihu import or live search, reviewed production character packages, character switching, multiplayer authentication, validated playthrough events, follow-up posts, closing chronicles, provenance-aware selective memory erasure, or complete data deletion. The upload's overseas-analysis rules, mock search, scripted dual-agent theatre, shop, and points are not wired into the application. See [integration decisions and usage](docs/ui-integration.md), `AGENTS.md` for ownership, and `docs/http-seams.md` for the HTTP contract.
 
 ## Character research drafts
 
@@ -91,7 +91,7 @@ material = ModernMaterial(
 `client` is anything satisfying `agent.model_client.ModelClient` — the real
 `DeepSeekClient(config)` or a fake in tests. Memory candidates proposed from explicit
 user statements ("请记住…") surface in `ChatResult.memory_candidates` and are injected
-only after `confirm_memory`; `withdraw_memory` excludes a row from every later recall.
+only after `confirm_memory`. Withdrawal is irreversible for that record: reconfirming it returns HTTP 409; explicitly submit a new statement to create a new candidate. Repeating withdrawal is idempotent and preserves the original cutoff.
 Single-user assumption (v1): `user_id` is caller-supplied and only checked for
 ownership; real authentication belongs to Part 1.
 
@@ -107,7 +107,9 @@ In the browser, enter the source title, original URL, type, attribution, acquisi
 
 **Existing databases:** back up and verify the SQLite database before the first startup with migration 002; rollback requires restoring that backup. See `docs/ui-integration.md`. Tests use temporary databases only.
 
-**Long-session limitation:** the existing core generates and stores summaries but does not yet reinject them into chat. Covered old turns are therefore absent from later prompts. This integration does not claim complete long-context continuity; use bounded topic conversations until summary reinjection and derived-data withdrawal handling are implemented together.
+**Long-session continuity:** valid stored summary batches are reinjected in order as required context, alongside recent eligible turns. If required summaries and material cannot fit the estimated budget, the request fails explicitly rather than silently dropping summaries. Summaries remain model-generated and lossy; this is not unlimited or exact memory.
+
+**Conservative withdrawal boundary:** without fine-grained derived-data provenance, withdrawing a memory stops automatic reuse of pre-withdrawal turns, affected summaries, and old memory records for that user and character across sessions. Other users and characters are unaffected; new dialogue can accumulate normally. This deliberately sacrifices historical context to avoid reinjecting withdrawn information through assistant paraphrases or summaries. Stored history remains viewable and is not physically erased. Pinned topics, explicitly resubmitted material, and requests already in flight are not revoked by this operation; do not include sensitive data in topics. This prototype does not guarantee concurrent withdrawal cancels an already-running model request.
 
 | Method / path | Purpose |
 |---|---|
@@ -120,7 +122,9 @@ In the browser, enter the source title, original URL, type, attribution, acquisi
 | `GET /api/v1/health` | liveness with character id and persona version |
 | `GET /api/v1/character` | public metadata for the loaded release (name, version, period, knowledge boundary) |
 
-Typed agent errors map to HTTP: `SessionNotFound`/`MemoryNotFound` → 404,
+`citations` identifies material actually supplied to the model after budgeting: evidence claim IDs, `topic:<url>`, and `modern:<url>`. It does not prove that each generated claim is supported or individually verified; memories and summaries are not public evidence citations. Per-turn modern material is not stored as a versioned snapshot, unlike pinned topics.
+
+Typed agent errors map to HTTP: `MemoryStateConflict` → 409; `SessionNotFound`/`MemoryNotFound` → 404,
 `UserMismatch`/`CharacterMismatch` → 403, `OutputPolicyViolation` → 422
 `{detail: "output_policy", violations}`, `ContextBudgetError` → 413,
 `ModelTimeout`/`ModelUnavailable` → 503, `ModelRejected`/`ModelError` → 502, invalid

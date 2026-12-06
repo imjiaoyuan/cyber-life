@@ -1,11 +1,13 @@
 """Character release manifest: the versioned contract Part 3 produces and Part 2 loads.
 
-Parsing is strict — unknown keys, missing fields, and bad values are collected into one
-ManifestError; nothing is defaulted silently except the documented v1→v2 language
-normalization. Released packages are immutable; changes create a new version, and this
-parser accepts schema versions N and N-1.
+Parsing is strict — unknown keys at any level, missing fields, duplicates, dangling claim
+references, and bad values are collected into one ManifestError; nothing is defaulted
+silently except the documented v1→v2 language normalization. Released packages are
+immutable; changes create a new version, and this parser accepts schema versions N and
+N-1.
 """
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -14,6 +16,16 @@ MANIFEST_SCHEMA_VERSION = 2
 SUPPORTED_SCHEMA_VERSIONS = {1, 2}
 
 _CONFIDENCES = frozenset({"high", "medium", "low"})
+
+# Citations name topic and modern material as ``topic:<url>`` / ``modern:<url>``; a claim
+# id in either namespace would let evidence masquerade as external material.
+_RESERVED_CLAIM_PREFIXES = ("topic:", "modern:")
+
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+
+_PERIOD_KEYS = frozenset({"label", "start", "end"})
+_SECTION_KEYS = frozenset({"key", "title", "text", "claim_ids"})
+_EVIDENCE_KEYS = frozenset({"claim_id", "text", "source_ref", "confidence", "period"})
 
 _TOP_LEVEL_KEYS_V2 = frozenset(
     {
@@ -93,11 +105,35 @@ class CharacterManifest:
 
 
 def _require_str(
-    problems: list[str], obj: Mapping[str, Any], key: str, *, nonempty: bool = True
+    problems: list[str],
+    obj: Mapping[str, Any],
+    key: str,
+    *,
+    nonempty: bool = True,
+    where: str = "",
 ) -> None:
     value = obj.get(key)
     if not isinstance(value, str) or (nonempty and not value.strip()):
-        problems.append(f"{key} must be a non-empty string, got {value!r}")
+        problems.append(f"{where}{key} must be a non-empty string, got {value!r}")
+
+
+def _reject_unknown_keys(
+    problems: list[str], obj: Mapping[str, Any], allowed: frozenset[str], where: str
+) -> None:
+    unknown = sorted(str(key) for key in obj if key not in allowed)
+    if unknown:
+        problems.append(f"unknown {where} keys: {', '.join(unknown)}")
+
+
+def _check_claim_id(problems: list[str], value: Any, where: str) -> None:
+    """Check one claim id; callers track accepted ids for duplicate/dangling checks."""
+    if not isinstance(value, str) or not value.strip():
+        problems.append(f"{where} must be a non-empty string, got {value!r}")
+    elif value.startswith(_RESERVED_CLAIM_PREFIXES):
+        problems.append(
+            f"{where} must not use a reserved citation prefix "
+            f"({', '.join(_RESERVED_CLAIM_PREFIXES)}), got {value!r}"
+        )
 
 
 def parse_manifest(obj: Mapping[str, Any]) -> CharacterManifest:
@@ -123,9 +159,7 @@ def parse_manifest(obj: Mapping[str, Any]) -> CharacterManifest:
 
     is_v1 = version == 1
     allowed = _TOP_LEVEL_KEYS_V2 - ({"language"} if is_v1 else set())
-    unknown = sorted(str(key) for key in obj if key not in allowed)
-    if unknown:
-        problems.append(f"unknown top-level keys: {', '.join(unknown)}")
+    _reject_unknown_keys(problems, obj, frozenset(allowed), "top-level")
 
     for key in ("character_id", "display_name", "persona_version", "knowledge_boundary"):
         _require_str(problems, obj, key)
@@ -137,8 +171,15 @@ def parse_manifest(obj: Mapping[str, Any]) -> CharacterManifest:
         problems.append("character_id must not be empty")
 
     simulated_period = _parse_period(obj.get("simulated_period"), problems)
-    sections = _parse_sections(obj.get("persona_sections"), problems)
     evidence = _parse_evidence(obj.get("evidence_index"), problems)
+    # Sections are checked last so their claim references can be resolved against the
+    # evidence index parsed above.
+    sections = _parse_sections(
+        obj.get("persona_sections"),
+        problems,
+        {ref.claim_id for ref in evidence},
+        require_claim_ids=not is_v1,
+    )
     checksums = _parse_checksums(obj.get("checksums"), problems)
 
     if not sections:
@@ -167,6 +208,7 @@ def _parse_period(value: Any, problems: list[str]) -> SimulatedPeriod:
     if not isinstance(value, Mapping):
         problems.append(f"simulated_period must be a mapping, got {value!r}")
         return SimulatedPeriod(label="", start=None, end=None)
+    _reject_unknown_keys(problems, value, _PERIOD_KEYS, "simulated_period")
     label = value.get("label")
     if not isinstance(label, str) or not label.strip():
         problems.append(f"simulated_period.label must be a non-empty string, got {label!r}")
@@ -182,34 +224,68 @@ def _parse_period(value: Any, problems: list[str]) -> SimulatedPeriod:
     )
 
 
-def _parse_sections(value: Any, problems: list[str]) -> tuple[PersonaSection, ...]:
+def _parse_sections(
+    value: Any,
+    problems: list[str],
+    known_claim_ids: set[str],
+    *,
+    require_claim_ids: bool,
+) -> tuple[PersonaSection, ...]:
+    """Parse persona sections in manifest order.
+
+    Schema 2 requires every section to cite at least one evidence claim, so a reviewed
+    persona rule cannot stand on no evidence at all. Schema 1 predates that rule: its
+    ``claim_ids`` stays optional and may be empty, while any id it does carry must be
+    unique and must resolve against the evidence index.
+    """
     if not isinstance(value, list):
         problems.append(f"persona_sections must be a list, got {value!r}")
         return ()
     sections: list[PersonaSection] = []
+    seen_keys: set[str] = set()
     for index, section in enumerate(value):
+        where = f"persona_sections[{index}]"
         if not isinstance(section, Mapping):
-            problems.append(f"persona_sections[{index}] must be a mapping, got {section!r}")
+            problems.append(f"{where} must be a mapping, got {section!r}")
             continue
+        _reject_unknown_keys(problems, section, _SECTION_KEYS, where)
         for key in ("key", "title", "text"):
-            entry = section.get(key)
-            if not isinstance(entry, str) or not entry.strip():
-                problems.append(
-                    f"persona_sections[{index}].{key} must be a non-empty string, got {entry!r}"
-                )
-        claim_ids = section.get("claim_ids", [])
-        if not isinstance(claim_ids, list) or not all(isinstance(c, str) and c for c in claim_ids):
-            problems.append(
-                f"persona_sections[{index}].claim_ids must be a list of non-empty strings, "
-                f"got {claim_ids!r}"
-            )
+            _require_str(problems, section, key, where=f"{where}.")
+        section_key = section.get("key")
+        if isinstance(section_key, str) and section_key.strip():
+            if section_key in seen_keys:
+                problems.append(f"duplicate persona_sections key: {section_key!r}")
+            seen_keys.add(section_key)
+        if "claim_ids" not in section:
+            if require_claim_ids:
+                problems.append(f"{where}.claim_ids is required for schema version 2")
             claim_ids = []
+        else:
+            claim_ids = section["claim_ids"]
+            if not isinstance(claim_ids, list):
+                problems.append(f"{where}.claim_ids must be a list, got {claim_ids!r}")
+                claim_ids = []
+            elif require_claim_ids and not claim_ids:
+                problems.append(f"{where}.claim_ids must not be empty")
+        checked: list[str] = []
+        for position, claim_id in enumerate(claim_ids):
+            _check_claim_id(problems, claim_id, f"{where}.claim_ids[{position}]")
+            if not isinstance(claim_id, str) or not claim_id.strip():
+                continue
+            if claim_id in checked:
+                problems.append(f"{where}.claim_ids repeats {claim_id!r}")
+            checked.append(claim_id)
+        dangling = sorted(claim_id for claim_id in checked if claim_id not in known_claim_ids)
+        if dangling:
+            problems.append(
+                f"{where}.claim_ids references unknown claim ids: {', '.join(dangling)}"
+            )
         sections.append(
             PersonaSection(
                 key=section.get("key", ""),
                 title=section.get("title", ""),
                 text=section.get("text", ""),
-                claim_ids=tuple(claim_ids),
+                claim_ids=tuple(checked),
             )
         )
     return tuple(sections)
@@ -220,22 +296,26 @@ def _parse_evidence(value: Any, problems: list[str]) -> tuple[EvidenceRef, ...]:
         problems.append(f"evidence_index must be a list, got {value!r}")
         return ()
     refs: list[EvidenceRef] = []
+    seen_claim_ids: set[str] = set()
     for index, ref in enumerate(value):
+        where = f"evidence_index[{index}]"
         if not isinstance(ref, Mapping):
-            problems.append(f"evidence_index[{index}] must be a mapping, got {ref!r}")
+            problems.append(f"{where} must be a mapping, got {ref!r}")
             continue
+        _reject_unknown_keys(problems, ref, _EVIDENCE_KEYS, where)
         claim_id = ref.get("claim_id")
-        if not isinstance(claim_id, str) or not claim_id.strip():
-            problems.append(f"evidence_index[{index}].claim_id must be a non-empty string")
+        _check_claim_id(problems, claim_id, f"{where}.claim_id")
+        if isinstance(claim_id, str) and claim_id.strip():
+            if claim_id in seen_claim_ids:
+                problems.append(f"duplicate evidence_index claim_id: {claim_id!r}")
+            seen_claim_ids.add(claim_id)
         for key in ("text", "source_ref", "period"):
-            entry = ref.get(key)
-            if not isinstance(entry, str):
-                problems.append(f"evidence_index[{index}].{key} must be a string, got {entry!r}")
+            _require_str(problems, ref, key, where=f"{where}.")
         confidence = ref.get("confidence")
-        if confidence not in _CONFIDENCES:
+        # isinstance first: a list/dict confidence is unhashable and would raise TypeError.
+        if not isinstance(confidence, str) or confidence not in _CONFIDENCES:
             problems.append(
-                f"evidence_index[{index}].confidence must be one of "
-                f"{sorted(_CONFIDENCES)}, got {confidence!r}"
+                f"{where}.confidence must be one of {sorted(_CONFIDENCES)}, got {confidence!r}"
             )
         refs.append(
             EvidenceRef(
@@ -261,4 +341,11 @@ def _parse_checksums(value: Any, problems: list[str]) -> dict[str, str]:
             problems.append(f"checksums[{key!r}] must be a string, got {digest!r}")
             continue
         checksums[str(key)] = digest
+    # Only the documented checksum is format-checked; extra keys stay valid so older or
+    # future packages cannot be rejected here. Presence is the loader's check.
+    persona_digest = checksums.get("persona_sha256")
+    if persona_digest is not None and not _SHA256_HEX.fullmatch(persona_digest):
+        problems.append(
+            f"checksums.persona_sha256 must be 64 lowercase hex characters, got {persona_digest!r}"
+        )
     return checksums

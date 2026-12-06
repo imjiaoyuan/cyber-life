@@ -201,6 +201,7 @@
     const memories = await api(`/users/${encodeURIComponent(state.identity.user_id)}/memories?${params}`);
     const target = $("memories");
     target.replaceChildren();
+    target.append(node("p", "撤回记忆后，本角色在撤回前的历史对话、摘要和旧记忆将不再自动用于后续回答，所有会话均受影响。记录仍保留，置顶话题不受影响；这不是删除。", "fineprint"));
     if (!memories.length) target.append(node("p", "当前角色没有记忆记录。", "fineprint"));
     const labels = { candidate: "待审阅", confirmed: "已确认", withdrawn: "已撤回" };
     for (const memory of memories) {
