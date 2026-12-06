@@ -6,6 +6,20 @@ A source-grounded historical-persona dialogue system with an archive-style web i
 
 **Not implemented:** automatic Zhihu import or live search, reviewed production character packages, character switching, multiplayer authentication, validated playthrough events, follow-up posts, closing chronicles, withdrawal-aware long-context continuation, or complete data deletion. The upload's overseas-analysis rules, mock search, scripted dual-agent theatre, shop, and points are not wired into the application. See [integration decisions and usage](docs/ui-integration.md), `AGENTS.md` for ownership, and `docs/http-seams.md` for the HTTP contract.
 
+## Character research drafts
+
+The repository now includes three **local-integration drafts**, all at persona version `0.1.0`:
+
+| Character | Simulated period | Package |
+|---|---|---|
+| Adam Smith / 亚当·斯密 | 1776, after the first edition of *The Wealth of Nations* | `characters/adam-smith/` |
+| Mary Wollstonecraft / 玛丽·沃斯通克拉夫特 | 1792, *A Vindication of the Rights of Woman* | `characters/mary-wollstonecraft/` |
+| Frederick Douglass / 弗雷德里克·道格拉斯 | July 1852, Rochester address | `characters/frederick-douglass/` |
+
+Research, pending evidence cards, and review records are under `research/<character_id>/`; the shared research workflow and roster are in `skills/nvwa/`. **These are not reviewed production releases.** Loading/schema/checksum tests establish compatibility only, not historical accuracy, permissions, or persona quality. Independent human review, live-model evaluation, and publication approval remain pending.
+
+For an explicitly authorized local test, point `CYBERLIFE_RELEASE_DIR` at one of these directories using the existing configuration, restart the service, and create a new session. There is still only one loaded character per process, with no automatic selection or activation of these drafts. A separate disposable `CYBERLIFE_DB` is recommended for each local test. Do not use real private data. See [branch integration record](docs/branch-integration.md) for provenance and verification.
+
 ## Requirements
 
 System packages from pacman (extra repo) — versions verified on this machine, see

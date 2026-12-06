@@ -10,7 +10,7 @@ The current deliverable is a **topic-grounded conversation**, not the full playt
 
 ## Use the interface
 
-Prerequisites: the environment configuration in `README.md`, an authorized character release directory, and the configured model service. The repository does not contain a reviewed production character release. The upload's illustrative character rules and test fixtures are not substitutes for one.
+Prerequisites: the environment configuration in `README.md`, an authorized character release directory, and the configured model service. The repository does not contain a reviewed production character release. The three imported packages under `characters/` are local-integration drafts awaiting independent review, not automatically enabled characters. The upload's illustrative character rules and test fixtures are not substitutes for a reviewed release. Loading a package validates structure and checksum, not its research/release approval.
 
 1. Start the FastAPI app on loopback using the command in `README.md`; open `/` on that same origin.
 2. Enter the source's title, original HTTP(S) URL, material type, original author or institution, acquisition time, and the authorized summary or excerpt. For a particular answer, record its own URL and author rather than attributing it to the question's author.
@@ -66,9 +66,9 @@ No production or user database was opened during integration. Before deploying t
 
 Migration and backup/restore behavior is exercised with temporary fixture databases, not real user data. Never run a migration or restoration against an uncertain path.
 
-## Integration validation
+## Initial UI integration validation
 
-Verified on the integration working tree with system Python 3.14.10 and the package versions in `requirements.txt`:
+The following records the initial UI integration, before the character handoff merge; see `docs/branch-integration.md` for the newer checks. Verified on the integration working tree with system Python 3.14.10 and the package versions in `requirements.txt`:
 
 - `python -m pytest`: **180 passed**. Coverage includes topic attribution and authorization, source validation, immutable snapshots, session/user/character isolation, required-context budgets, source identifiers after budgeting, version mismatch, migration upgrade and backup restore, transactional migration failure, static resources, and OpenAPI drift.
 - `ruff check .`, `ruff format --check .`, `mypy`, `node --check src/api/static/dialogue.js`, and `git diff --check`: passed.

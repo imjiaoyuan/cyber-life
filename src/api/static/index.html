@@ -58,7 +58,7 @@
     </div>
   </main>
   <aside class="context-rail" aria-label="角色、记忆与数据说明">
-    <section class="archive-card character-card"><span class="archive-card-index">RELEASED CHARACTER</span><div class="character-seal" id="character-seal" aria-hidden="true">史</div><h2 id="character-name">读取当前角色…</h2><p id="character-meta" class="fineprint"></p><p id="character-boundaries" class="prose"></p><p class="fineprint">当前只使用服务端加载的角色版本，不把原稿中的张骞、班超演示规则当作经过考据的人设。</p></section>
+    <section class="archive-card character-card"><span class="archive-card-index">LOADED CHARACTER</span><div class="character-seal" id="character-seal" aria-hidden="true">史</div><h2 id="character-name">读取当前角色…</h2><p id="character-meta" class="fineprint"></p><p id="character-boundaries" class="prose"></p><p class="fineprint">当前只使用服务端显式配置的角色包。结构与校验和通过不等于史料、人设已获人工评审；联调草稿不可公开发布。</p></section>
     <details class="archive-card evidence-panel"><summary>查看人物资料与历史依据</summary><div id="character-evidence"></div></details>
     <section class="archive-card"><div class="card-section-head"><h2>记忆审阅</h2><button id="reload-memory" type="button">刷新</button></div><p class="fineprint">“请记住…”只产生候选，确认后才供召回。撤回不是物理删除。</p><div id="memories"></div></section>
     <details class="archive-card privacy-panel"><summary>数据流与边界</summary><p>浏览器只保存随机访客标识和会话编号索引，不保存材料、对话或密钥。使用同一浏览器的人可以恢复这些会话。</p><p>本地 SQLite 保存话题快照和对话；材料、相关证据、确认的记忆和近期对话会发送给服务端配置的模型。服务端密钥不会下发浏览器。</p><p>此版本无真实登录，只适合本机单用户，不可直接公开部署。暂未提供会话、材料、摘要、日志或备份的完整删除功能；不要输入敏感数据。</p><p>撤回记忆后不再直接召回，但历史对话和衍生摘要的清理能力以当前后端实现为准；不承诺外部模型服务删除数据。</p></details>
