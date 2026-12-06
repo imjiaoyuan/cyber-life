@@ -1,4 +1,4 @@
-# cyber_life — 历史人物档案馆
+# Cyber Life — 当历史人物上知乎
 
 A source-grounded historical-persona dialogue system with an archive-style web interface, a FastAPI `/api/v1` API, and the existing DeepSeek agent core. The uploaded design in `出海灵光发现师-前端+后端.zip` is integrated as a visual foundation, **not as a second backend or a source of historical evidence**.
 
