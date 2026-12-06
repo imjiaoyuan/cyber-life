@@ -23,6 +23,24 @@
         }
       }
     },
+    "/api/v1/character": {
+      "get": {
+        "summary": "Character",
+        "operationId": "character_api_v1_character_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CharacterOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sessions": {
       "post": {
         "summary": "Create Session",
@@ -391,6 +409,66 @@
   },
   "components": {
     "schemas": {
+      "CharacterOut": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "title": "Schema Version"
+          },
+          "character_id": {
+            "type": "string",
+            "title": "Character Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "persona_version": {
+            "type": "string",
+            "title": "Persona Version"
+          },
+          "simulated_period": {
+            "$ref": "#/components/schemas/SimulatedPeriodOut"
+          },
+          "knowledge_boundary": {
+            "type": "string",
+            "title": "Knowledge Boundary"
+          },
+          "persona_sections": {
+            "items": {
+              "$ref": "#/components/schemas/PersonaSectionOut"
+            },
+            "type": "array",
+            "title": "Persona Sections"
+          },
+          "evidence_index": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceOut"
+            },
+            "type": "array",
+            "title": "Evidence Index"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "schema_version",
+          "character_id",
+          "display_name",
+          "language",
+          "persona_version",
+          "simulated_period",
+          "knowledge_boundary",
+          "persona_sections",
+          "evidence_index"
+        ],
+        "title": "CharacterOut",
+        "description": "Safe, public metadata of the loaded character release.\n\nChecksums and anything outside the released manifest are never exposed. The\nmanifest has no separate disputes field, so none is invented here;\n``knowledge_boundary`` is returned as released."
+      },
       "ChatOut": {
         "properties": {
           "session_id": {
@@ -473,6 +551,41 @@
         ],
         "title": "ChatRequest",
         "description": "One player message, optionally carrying modern material for that turn."
+      },
+      "EvidenceOut": {
+        "properties": {
+          "claim_id": {
+            "type": "string",
+            "title": "Claim Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "source_ref": {
+            "type": "string",
+            "title": "Source Ref"
+          },
+          "confidence": {
+            "type": "string",
+            "title": "Confidence"
+          },
+          "period": {
+            "type": "string",
+            "title": "Period"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "claim_id",
+          "text",
+          "source_ref",
+          "confidence",
+          "period"
+        ],
+        "title": "EvidenceOut",
+        "description": "One reviewed evidence claim from the public release index."
       },
       "HTTPValidationError": {
         "properties": {
@@ -630,6 +743,39 @@
         "title": "ModernMaterialIn",
         "description": "User-provided modern material; the facade validates it again on construction."
       },
+      "PersonaSectionOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "claim_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Claim Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key",
+          "title",
+          "text",
+          "claim_ids"
+        ],
+        "title": "PersonaSectionOut",
+        "description": "One reviewed persona section; text and claims are public release material."
+      },
       "SessionCreate": {
         "properties": {
           "user_id": {
@@ -637,6 +783,16 @@
             "maxLength": 128,
             "minLength": 1,
             "title": "User Id"
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TopicMaterial"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -645,7 +801,7 @@
           "user_id"
         ],
         "title": "SessionCreate",
-        "description": "Open a new session for a user."
+        "description": "Open a new session for a user, optionally pinning one authorized topic."
       },
       "SessionOut": {
         "properties": {
@@ -668,6 +824,16 @@
           "created_at": {
             "type": "string",
             "title": "Created At"
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TopicMaterial"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -681,6 +847,110 @@
         ],
         "title": "SessionOut",
         "description": "A stored session as returned to the client."
+      },
+      "SimulatedPeriodOut": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "label",
+          "start",
+          "end"
+        ],
+        "title": "SimulatedPeriodOut",
+        "description": "The released life stage or time range being simulated."
+      },
+      "TopicMaterial": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Url"
+          },
+          "content_type": {
+            "type": "string",
+            "enum": [
+              "question",
+              "answer",
+              "article",
+              "other"
+            ],
+            "title": "Content Type"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "retrieved_at": {
+            "type": "string",
+            "title": "Retrieved At"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "authorized": {
+            "type": "boolean",
+            "title": "Authorized"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "url",
+          "content_type",
+          "retrieved_at",
+          "text",
+          "authorized"
+        ],
+        "title": "TopicMaterial",
+        "description": "A validated, immutable topic snapshot pinned to one dialogue session."
       },
       "TurnOut": {
         "properties": {

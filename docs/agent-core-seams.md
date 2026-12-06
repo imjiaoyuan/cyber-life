@@ -18,19 +18,34 @@ broad `except Exception` that swallows; comments explain why, in English.
 
 ```python
 @dataclass(frozen=True)
-class SourceHit:      # search result, never full text
-    source_id: str; title: str; url: str; license: str
-    snippet: str; accessed_at: str          # UTC iso string
+class SourceHit:  # search result, never full text
+    source_id: str
+    title: str
+    url: str
+    license: str
+    snippet: str
+    accessed_at: str  # UTC iso string
+
 
 @dataclass(frozen=True)
-class SourceDocument: # fetched full document
-    source_id: str; title: str; url: str; license: str
-    accessed_at: str; location: str         # citable location: page/paragraph/archive no.
+class SourceDocument:  # fetched full document
+    source_id: str
+    title: str
+    url: str
+    license: str
+    accessed_at: str
+    location: str  # citable location: page/paragraph/archive no.
     text: str
 
+
 class SourceError(Exception): ...
-class SourceUnavailable(SourceError): ...   # network/timeout/rate limit — never an empty list
+
+
+class SourceUnavailable(SourceError): ...  # network/timeout/rate limit — never an empty list
+
+
 class SourceNotFound(SourceError): ...
+
 
 class SourceAdapter(Protocol):
     def search(self, query: str, *, limit: int = 5) -> list[SourceHit]: ...
@@ -179,7 +194,7 @@ Verify attribute names against the installed SDK before writing (it may differ f
 
 ## src/agent/persona.py — pure, deterministic
 
-`PERSONA_TEMPLATE_VERSION = "1"`;
+`PERSONA_TEMPLATE_VERSION = "2"` (topic-era simulation-label safety policy);
 `compose_prefix(manifest: CharacterManifest, *, safety_rules: Sequence[str]) -> PersonaPrefix`
 where `PersonaPrefix(character_id, persona_version, template_version, text)` is frozen.
 Text layout in order: safety rules (each as its own line), identity (display_name +
@@ -199,19 +214,26 @@ class DynamicBlock:
     source: str       # claim ids / memory ids / url+retrieved_at / summary id
     scope: str        # user_id or "character"
     text: str
-    priority: int     # lower = dropped first
+    priority: int     # higher = dropped first among optional blocks
+    required: bool = False
+
+@dataclass(frozen=True)
+class BuiltContext:
+    messages: list[ChatMessage]
+    included_blocks: tuple[DynamicBlock, ...]
 
 def estimate_tokens(text: str, chars_per_token: float) -> int   # ceil
+
+def build_context(prefix: PersonaPrefix, blocks: Sequence[DynamicBlock],
+                  recent_turns: Sequence[TurnRow], current_input: str,
+                  budget: Budget) -> BuiltContext
 def build_messages(prefix: PersonaPrefix, blocks: Sequence[DynamicBlock],
                    recent_turns: Sequence[TurnRow], current_input: str,
                    budget: Budget) -> list[ChatMessage]
 ```
 
 Message layout: `[system(prefix.text), user(labeled blocks), *recent turns, user(current_input)]`.
-Each block renders as `【category|source|scope】\ntext`. Drop order when over
-`max_prompt_tokens - safety_margin_tokens`: blocks by descending `priority` value, then
-oldest recent turns. NEVER drop prefix or current input; if still over, raise
-`ContextBudgetError` (explicit failure beats silent truncation).
+Each block renders as `【category|source|scope】\ntext`. The facade reserves `max_output_tokens` before constructing the prompt budget. Drop order when over `max_prompt_tokens - safety_margin_tokens`: optional blocks by descending `priority` value, then oldest recent turns. Never drop required blocks, the prefix, or current input; if they cannot fit, raise `ContextBudgetError`. Topic and per-turn modern material are required. `build_context` also reports retained blocks so citations cannot claim evidence removed for budgeting; `build_messages` remains the list-only wrapper. Token counts remain estimates, not guaranteed provider accounting.
 
 ## src/agent/safety.py
 
@@ -258,13 +280,13 @@ extraction may only produce candidates; confirmed-only rows are ever injected (�
 ```python
 def select_evidence(evidence_index: Sequence[EvidenceRef], query: str, *, cap: int = 4) -> list[EvidenceRef]
 def blocks_for(evidence: Sequence[EvidenceRef], memories: Sequence[MemoryRow],
-               modern: ModernMaterial | None) -> list[DynamicBlock]
+               modern: ModernMaterial | None, *, topic: TopicMaterial | None = None) -> list[DynamicBlock]
 ```
 
 `select_evidence` scores by character-bigram overlap between query and claim text, keeps
 score > 0, ties broken by confidence rank (high>medium>low), caps results. `blocks_for`
 labels every block with category/source/scope; memories get `priority=2`, evidence
-`priority=1`, modern `priority=0`, and modern text must pass `guard_untrusted` here.
+`priority=1`, modern `priority=0`. Topic and per-turn modern material are separately labeled required blocks; all prompt-bound source metadata and text pass `guard_untrusted_fields` here.
 
 ## src/agent/facade.py — the public surface (with `src/agent/__init__.py`)
 
@@ -275,14 +297,15 @@ class ModernMaterial: title: str; url: str; retrieved_at: str; text: str   # use
 @dataclass(frozen=True)
 class ChatResult:
     session_id: str; turn_id: str; answer: str
-    citations: tuple[str, ...]            # evidence claim_ids (+ "modern:<url>")
+    citations: tuple[str, ...]            # retained claim_ids, topic:<url>, modern:<url>
     memory_candidates: tuple[MemoryRow, ...]
     prompt_tokens: int; completion_tokens: int
 
 class AgentCore:
     def __init__(self, config: AgentConfig, client: ModelClient, store: Store,
                  manifest: CharacterManifest) -> None
-    def create_session(self, user_id: str) -> SessionRow
+    def create_session(self, user_id: str, *, topic: TopicMaterial | None = None) -> SessionRow
+    def get_topic(self, session_id: str, user_id: str) -> TopicMaterial | None
     def chat(self, session_id: str, user_id: str, text: str, *,
              modern_material: ModernMaterial | None = None) -> ChatResult
     def maybe_summarize(self, session_id: str) -> SummaryRow | None
@@ -293,18 +316,11 @@ class AgentCore:
 Errors: `SessionNotFound`, `UserMismatch`, `CharacterMismatch`, `MemoryNotFound`,
 `OutputPolicyViolation`, plus re-exported `ContextBudgetError`, `ModelError`.
 
-`chat` flow: load session (None→SessionNotFound; user_id≠row.user_id→UserMismatch;
-character_id≠manifest.character_id→CharacterMismatch) → save user turn (before generation;
-a model failure leaves the user turn traceable and no assistant turn) → recall memories +
-select evidence (+ validate modern: non-empty url/text, timezone-aware retrieved_at,
-guard_untrusted) → `maybe_summarize` when unsummarized turns ≥ threshold (summarizes all
-but the 2 newest, storing covers_turn_ids) → compose via `context.build_messages` →
-`client.complete(temperature=0.7, max_tokens=config.max_output_tokens)` →
-`check_output(..., requires_simulation_label=modern is not None)`; violations →
-`OutputPolicyViolation` (no silent repair) → save assistant turn with citation ids and real
-token usage → propose memory candidates → return. `maybe_summarize` calls the client with
-a strict prompt: keep speakers, time order, uncertainty, open questions, citations; forbid
-new facts; temperature 0.2.
+`create_session` validates untrusted topic metadata/text and estimates whether required topic context can fit before atomically inserting the session and snapshot. Migration 002 stores immutable `session_topics`; old sessions retain `topic=None`. `get_topic` checks session ownership. The shared frozen `TopicMaterial` contract is defined in `contracts/topic.py`; see the HTTP reference for its fields and authorization validation.
+
+`chat` flow: load session and verify user, character ID **and persona version** → load topic → validate required material and preflight its budget before saving the user turn → save accepted user input → recall memories and select evidence → `maybe_summarize` when unsummarized turns reach the threshold → compose with `context.build_context` → call model → require `【模拟观点】` when topic or modern material exists → enforce output policy → save assistant turn with retained context-source IDs and actual usage → propose memory candidates. Model failures leave the accepted user turn traceable, with no fabricated assistant turn. Required-context validation failures happen before saving the input.
+
+`maybe_summarize` stores coverage IDs and calls the model at temperature 0.2 with speaker/time/uncertainty/source constraints. **Known pre-existing limitation:** stored summaries are not yet reinjected into chat; covered old turns leave the active prompt. Full long-context continuity and withdrawal-aware derived-context rebuilding are not complete and must not be represented as finished by this UI integration.
 
 Single-user assumption (v1): `user_id` is caller-supplied and only checked for match;
 documented in the module docstring — real auth is Part 1's surface.
@@ -315,5 +331,4 @@ documented in the module docstring — real auth is Part 1's surface.
   `model_client.py`.
 - All public functions type-annotated; typed exceptions per above; never mask failure with
   empty/None defaults.
-- Do not create files outside your assigned set; do not run pytest (siblings are incomplete);
-  verify with `python -m py_compile <files>` and `ruff check <files>`; never commit/push.
+- Run the shared offline pytest suite, ruff, mypy, and OpenAPI drift check after contract changes. Do not install dependencies or push without authorization.

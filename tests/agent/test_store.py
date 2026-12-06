@@ -1,13 +1,16 @@
 """Store: migrations, repositories, FK actions, and FTS recall filters."""
 
 import json
+import sqlite3
 import threading
+from pathlib import Path
 
 import pytest
 
-from agent.store.migrations import apply_migrations
-from agent.store.repos import MemoryRepo, SessionRepo, SummaryRepo, TurnRepo
-from agent.store.schema import MemoryRow, SessionRow, Store, SummaryRow, TurnRow
+import agent.store.migrations as migration_module
+from agent.store.migrations import MigrationError, apply_migrations
+from agent.store.repos import MemoryRepo, SessionRepo, SummaryRepo, TopicRepo, TurnRepo
+from agent.store.schema import MemoryRow, SessionRow, Store, SummaryRow, TopicRow, TurnRow
 
 PAST = "2020-01-01T00:00:00+00:00"
 FUTURE = "2099-01-01T00:00:00+00:00"
@@ -83,10 +86,10 @@ def test_store_serves_multiple_threads(store: Store) -> None:
 
 def test_migrations_are_idempotent(store: Store) -> None:
     versions = [row[0] for row in store.conn.execute("SELECT version FROM schema_migrations")]
-    assert versions == [1]
+    assert versions == [1, 2]
     apply_migrations(store)  # second call is a no-op, not an error
     again = [row[0] for row in store.conn.execute("SELECT version FROM schema_migrations")]
-    assert again == [1]
+    assert again == [1, 2]
 
 
 def test_session_round_trip_with_generated_ids(store: Store) -> None:
@@ -268,3 +271,181 @@ def test_summary_rejects_invalid_coverage_json(store: Store) -> None:
                 created_at="",
             )
         )
+
+
+def make_old_001_db(path: Path) -> None:
+    """Create the exact schema-1 database an earlier deployment would have."""
+    sql = (
+        Path(__file__).resolve().parents[2]
+        / "src"
+        / "agent"
+        / "store"
+        / "migrations"
+        / "001_init.sql"
+    ).read_text(encoding="utf-8")
+    conn = sqlite3.connect(path)
+    try:
+        conn.executescript(sql)
+        conn.execute(
+            "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)"
+        )
+        conn.execute("INSERT INTO schema_migrations (version, applied_at) VALUES (1, ?)", (PAST,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def backup_db(source: Path, destination: Path) -> None:
+    src = sqlite3.connect(source)
+    dst = sqlite3.connect(destination)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+
+
+def make_topic_row(
+    session_id: str, *, title: str = "杭州的城市变化", content_type: str = "question"
+) -> TopicRow:
+    return TopicRow(
+        session_id=session_id,
+        title=title,
+        url="https://www.zhihu.com/question/1",
+        content_type=content_type,
+        author=None,
+        retrieved_at="2026-06-01T08:00:00+00:00",
+        text="杭州这些年的城市变化很快。",
+        authorized=True,
+        created_at="",
+    )
+
+
+def test_topic_round_trip_and_session_cascade(store: Store) -> None:
+    sessions = SessionRepo(store)
+    topics = TopicRepo(store)
+    session = make_session(sessions)
+    stored = topics.add(make_topic_row(session.session_id))
+    assert stored.created_at
+    assert topics.get(session.session_id) == stored
+    assert topics.get("missing") is None
+
+    store.conn.execute("DELETE FROM sessions WHERE session_id = ?", (session.session_id,))
+    store.conn.commit()
+    assert topics.get(session.session_id) is None
+
+
+def test_topic_requires_an_existing_session_and_is_unique(store: Store) -> None:
+    topics = TopicRepo(store)
+    with pytest.raises(ValueError, match="constraint"):
+        topics.add(make_topic_row("no-such-session"))
+    session = make_session(SessionRepo(store))
+    topics.add(make_topic_row(session.session_id))
+    with pytest.raises(ValueError, match="constraint"):
+        topics.add(make_topic_row(session.session_id))
+
+
+def test_topic_snapshot_is_immutable(store: Store) -> None:
+    session = make_session(SessionRepo(store))
+    topic = TopicRepo(store).add(make_topic_row(session.session_id))
+    with pytest.raises(sqlite3.IntegrityError, match="immutable"):
+        store.conn.execute(
+            "UPDATE session_topics SET title = 'changed' WHERE session_id = ?",
+            (session.session_id,),
+        )
+    store.conn.rollback()
+    assert TopicRepo(store).get(session.session_id) == topic
+
+
+def test_session_add_with_topic_is_atomic_and_returns_both_rows(store: Store) -> None:
+    session, topic = SessionRepo(store).add_with_topic(
+        SessionRow(
+            session_id="",
+            character_id="su-shi",
+            character_version="1",
+            user_id="u1",
+            created_at="",
+        ),
+        make_topic_row(""),
+    )
+    assert topic is not None
+    assert topic.session_id == session.session_id
+    assert TopicRepo(store).get(session.session_id) == topic
+
+
+def test_memory_list_for_user_filters(store: Store) -> None:
+    memories = MemoryRepo(store)
+    confirmed = make_memory(memories, status="confirmed", content="确认的记忆")
+    candidate = make_memory(memories, status="candidate", content="候选的记忆")
+    make_memory(memories, user="u2", content="别人的记忆")
+    assert [row.memory_id for row in memories.list_for_user("u1")] == [
+        confirmed.memory_id,
+        candidate.memory_id,
+    ]
+    assert [row.memory_id for row in memories.list_for_user("u1", status="confirmed")] == [
+        confirmed.memory_id
+    ]
+
+
+def test_existing_001_database_upgrades_and_backup_restores(tmp_path: Path) -> None:
+    db_path = tmp_path / "agent.db"
+    make_old_001_db(db_path)
+
+    store = Store(db_path)
+    session = make_session(SessionRepo(store))
+    turn = make_turn(TurnRepo(store), session.session_id, "旧对话")
+    memory = make_memory(MemoryRepo(store), content="旧记忆")
+    store.close()
+
+    backup_path = tmp_path / "agent.db.bak"
+    backup_db(db_path, backup_path)
+
+    upgraded = Store(db_path)
+    apply_migrations(upgraded)
+    versions = [row[0] for row in upgraded.conn.execute("SELECT version FROM schema_migrations")]
+    assert versions == [1, 2]
+    assert SessionRepo(upgraded).get(session.session_id) == session
+    assert TurnRepo(upgraded).list_for_session(session.session_id) == [turn]
+    assert MemoryRepo(upgraded).get(memory.memory_id) == memory
+    assert upgraded.conn.execute("SELECT COUNT(*) FROM session_topics").fetchone()[0] == 0
+    upgraded.close()
+
+    # Roll back by restoring the verified backup; the 002 table and ledger row vanish.
+    for suffix in ("-wal", "-shm"):
+        Path(str(db_path) + suffix).unlink(missing_ok=True)
+    backup_db(backup_path, db_path)
+    restored = Store(db_path)
+    versions = [row[0] for row in restored.conn.execute("SELECT version FROM schema_migrations")]
+    assert versions == [1]
+    assert SessionRepo(restored).get(session.session_id) == session
+    assert TurnRepo(restored).list_for_session(session.session_id) == [turn]
+    assert MemoryRepo(restored).get(memory.memory_id) == memory
+    assert (
+        restored.conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='session_topics'"
+        ).fetchone()
+        is None
+    )
+    restored.close()
+
+
+def test_failed_migration_rolls_back_ddl_and_ledger(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "agent.db"
+    make_old_001_db(db_path)
+    store = Store(db_path)
+    good_sql = migration_module._MIGRATIONS[0][1]
+    failing_sql = "CREATE TABLE migration_probe (x INTEGER); INSERT INTO missing_table VALUES (1);"
+    monkeypatch.setattr(migration_module, "_MIGRATIONS", [(1, good_sql), (2, failing_sql)])
+    with pytest.raises(MigrationError, match="migration 2 failed"):
+        apply_migrations(store)
+    versions = [row[0] for row in store.conn.execute("SELECT version FROM schema_migrations")]
+    assert versions == [1]
+    assert (
+        store.conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='migration_probe'"
+        ).fetchone()
+        is None
+    )
+    store.close()

@@ -2,6 +2,13 @@
 
 Idempotent by design: a second call sees the ledger and skips. An applied version
 that is no longer in the code's list is a broken deployment and fails loudly.
+
+Before applying pending migrations to an existing database, back it up and verify:
+
+    sqlite3 /path/to/agent.db ".backup '/path/to/agent.db.bak'"
+    sqlite3 /path/to/agent.db.bak "PRAGMA integrity_check;"
+
+There is no automatic rollback; restoring the verified backup is the rollback.
 """
 
 import sqlite3
@@ -23,6 +30,7 @@ def _migration(version: int, filename: str) -> tuple[int, str]:
 
 _MIGRATIONS: list[tuple[int, str]] = [
     _migration(1, "001_init.sql"),
+    _migration(2, "002_session_topic.sql"),
 ]
 
 
@@ -44,7 +52,11 @@ def apply_migrations(store: Store) -> None:
         if version in applied:
             continue
         try:
-            conn.executescript(sql)
+            # executescript() commits any pending transaction before running the
+            # script, so the script must open its own transaction. The ledger row is
+            # inserted before that transaction commits: schema and ledger move
+            # together, and a failure leaves neither the DDL nor the ledger entry.
+            conn.executescript("BEGIN;\n" + sql)
             conn.execute(
                 "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
                 (version, utc_now_iso()),

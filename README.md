@@ -1,12 +1,10 @@
-# cyber_life — agent core
+# cyber_life — 历史人物档案馆
 
-Dialogue system grounded in historical sources: users hold continuous conversations with
-the simulated persona of a historical figure. **Current state: Part 2 (agent core) and
-the Part 1 HTTP layer** — persona prefix, context budgeting, session flow, user memory,
-DeepSeek client, output policy, and the `/api/v1` JSON API with a static page. Source
-adapters and character content (Part 3), and playthroughs are not implemented yet; see
-`AGENTS.md` for the split, `docs/agent-core-seams.md` for the core's binding seam
-contract, and `docs/http-seams.md` for the HTTP layer's.
+A source-grounded historical-persona dialogue system with an archive-style web interface, a FastAPI `/api/v1` API, and the existing DeepSeek agent core. The uploaded design in `出海灵光发现师-前端+后端.zip` is integrated as a visual foundation, **not as a second backend or a source of historical evidence**.
+
+**Runnable scope:** manually provided, authorized topic snapshots; one loaded character release; persistent conversations; source identifiers; explicit memory review. The browser can reopen its sessions after a reload. All generated content remains inside the product and is labeled as AI simulation.
+
+**Not implemented:** automatic Zhihu import or live search, reviewed production character packages, character switching, multiplayer authentication, validated playthrough events, follow-up posts, closing chronicles, withdrawal-aware long-context continuation, or complete data deletion. The upload's overseas-analysis rules, mock search, scripted dual-agent theatre, shop, and points are not wired into the application. See [integration decisions and usage](docs/ui-integration.md), `AGENTS.md` for ownership, and `docs/http-seams.md` for the HTTP contract.
 
 ## Requirements
 
@@ -16,11 +14,12 @@ System packages from pacman (extra repo) — versions verified on this machine, 
 | Package | pacman name | Verified |
 |---|---|---|
 | Python | `python` | 3.14.10 |
-| openai SDK | `python-openai` | 3.14.1 |
+| openai SDK | `python-openai` | 3.15.0 |
 | pydantic | `python-pydantic` | 2.14.4 |
-| FastAPI | `python-fastapi` | 0.165.0 |
+| FastAPI | `python-fastapi` | 0.165.1 |
 | uvicorn | `uvicorn` | 0.54.0 |
 | httpx | `python-httpx` | 0.29.0 |
+| httpx2 (current SDK/TestClient tests) | `python-httpx2` | 2.13.1 |
 | pytest | `python-pytest` | 9.2.0 |
 | mypy | `mypy` | 2.4.0 |
 | ruff | `ruff` | 0.17.6 |
@@ -58,7 +57,7 @@ from agent import AgentCore, ModernMaterial, load_config
 from agent.characters import load_release
 from agent.store import Store
 
-config = load_config()                      # reads the environment, fails fast
+config = load_config()  # reads the environment, fails fast
 core = AgentCore(config, client, Store(Path(config.db_path)), load_release(Path("release/")))
 session = core.create_session("user-1")
 result = core.chat(session.session_id, "user-1", "苏轼在杭州做过什么官？")
@@ -67,8 +66,10 @@ print(result.answer, result.citations)
 # Modern commentary requires dated, user-provided material; the answer is then
 # enforced to carry the 【模拟观点】 label (OutputPolicyViolation otherwise).
 material = ModernMaterial(
-    title="新闻", url="https://example.com/n",
-    retrieved_at="2026-06-01T08:00:00+00:00", text="……",
+    title="新闻",
+    url="https://example.com/n",
+    retrieved_at="2026-06-01T08:00:00+00:00",
+    text="……",
 )
 ```
 
@@ -85,19 +86,24 @@ ownership; real authentication belongs to Part 1.
 PYTHONPATH=src uvicorn api.app:create_app --factory --host 127.0.0.1 --port 8000
 ```
 
-Serves the JSON API under `/api/v1` and the static page at `/`
-(`src/api/static/index.html`). Startup fails fast when the configuration above or
-`CYBERLIFE_RELEASE_DIR` is missing. v1 has no authentication: bind it to loopback.
+Serves the JSON API under `/api/v1`, the archive UI at `/` (`src/api/static/index.html`), and local CSS/JS under `/static`. No frontend build, CDN, external fonts, or Node runtime is required to run the app. Startup fails fast when the configuration above or `CYBERLIFE_RELEASE_DIR` is missing. There is no reviewed production release in this repository: supply an authorized release package, not the test fixture. v1 has no authentication: bind it to loopback.
+
+In the browser, enter the source title, original URL, type, attribution, acquisition time, and authorized summary. A specific answer requires its author's name and own URL. Confirm permission to store the snapshot and send it to the configured model, then create a session and send a comment. The snapshot remains fixed and is included as separate user-provided modern material on every turn. Creating a session alone does not call the model. Reloading restores the browser's active session; “新建话题会话” starts independently without copying old turns.
+
+**Existing databases:** back up and verify the SQLite database before the first startup with migration 002; rollback requires restoring that backup. See `docs/ui-integration.md`. Tests use temporary databases only.
+
+**Long-session limitation:** the existing core generates and stores summaries but does not yet reinject them into chat. Covered old turns are therefore absent from later prompts. This integration does not claim complete long-context continuity; use bounded topic conversations until summary reinjection and derived-data withdrawal handling are implemented together.
 
 | Method / path | Purpose |
 |---|---|
-| `POST /api/v1/sessions` | open a session (`{user_id}` → 201) |
+| `POST /api/v1/sessions` | open a session (`{user_id, topic?}` → 201); topic is an immutable authorized snapshot |
 | `GET /api/v1/sessions/{sid}?user_id=` | one session (404 unknown, 403 other user) |
 | `POST /api/v1/sessions/{sid}/chat` | one turn, optional dated `modern_material` |
 | `GET /api/v1/sessions/{sid}/turns?user_id=` | stored turns with parsed citations |
 | `GET /api/v1/users/{uid}/memories?status=&character_id=` | memory rows |
 | `POST /api/v1/memories/{mid}/confirm` / `withdraw` | memory lifecycle (`{user_id}`) |
 | `GET /api/v1/health` | liveness with character id and persona version |
+| `GET /api/v1/character` | public metadata for the loaded release (name, version, period, knowledge boundary) |
 
 Typed agent errors map to HTTP: `SessionNotFound`/`MemoryNotFound` → 404,
 `UserMismatch`/`CharacterMismatch` → 403, `OutputPolicyViolation` → 422
@@ -127,7 +133,6 @@ new test module by name in `pyproject.toml` or mypy will apply the strict flag t
 
 ## Data
 
-`CYBERLIFE_DB` is a single SQLite file (WAL, foreign keys on): `sessions`, `turns`,
-`memories` (+ FTS5 trigram index with sync triggers), `summaries`, ordered migrations in
-`src/agent/store/migrations/`. All SQL lives under `src/agent/store/`; rows cross seams
-only as frozen dataclasses. `data/` is gitignored — local databases never enter the repo.
+`CYBERLIFE_DB` is a single SQLite file (WAL, foreign keys on): `sessions`, `session_topics`, `turns`, `memories` (+ FTS5 trigram index with sync triggers), and `summaries`, with ordered migrations in `src/agent/store/migrations/`. SQL stays in repository modules; typed objects cross layer boundaries. `data/` is gitignored — local databases never enter the repo.
+
+Browser storage contains only a random visitor ID and session IDs, not transcript text, topic material, or keys. It is an index, not authentication; anyone sharing the browser may reopen those sessions. Material and dialogue persist server-side, and relevant content is sent to the configured external model on dialogue requests. Withdrawing memory is not physical deletion of turns, topics, logs, backups, or provider-side data. This version has no complete deletion workflow; do not enter sensitive information.

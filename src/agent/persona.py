@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from contracts.release import CharacterManifest
 
-PERSONA_TEMPLATE_VERSION = "1"
+PERSONA_TEMPLATE_VERSION = "2"
 
 
 @dataclass(frozen=True)

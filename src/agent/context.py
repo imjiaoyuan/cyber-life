@@ -35,7 +35,9 @@ class DynamicBlock:
     category ∈ {"evidence","memory","modern","summary"}; source names claim ids,
     memory ids, url+retrieved_at, or the summary id; scope is the user_id or
     "character". priority: higher = dropped first when the budget is exceeded
-    (modern 0 survives longest, memory 2 drops first).
+    (modern 0 survives longest, memory 2 drops first). A required block is never
+    dropped: if it cannot fit, the request fails with ContextBudgetError instead of
+    silently answering without material the caller promised to use.
     """
 
     category: str
@@ -43,10 +45,19 @@ class DynamicBlock:
     scope: str
     text: str
     priority: int
+    required: bool = False
 
     def __post_init__(self) -> None:
         if self.category not in _ALLOWED_CATEGORIES:
             raise ValueError(f"invalid dynamic block category: {self.category!r}")
+
+
+@dataclass(frozen=True)
+class BuiltContext:
+    """The composed messages plus the blocks that actually survived budgeting."""
+
+    messages: list[ChatMessage]
+    included_blocks: tuple[DynamicBlock, ...]
 
 
 def estimate_tokens(text: str, chars_per_token: float) -> int:
@@ -60,19 +71,20 @@ def _render_block(block: DynamicBlock) -> str:
     return f"【{block.category}|{block.source}|{block.scope}】\n{block.text}"
 
 
-def build_messages(
+def build_context(
     prefix: PersonaPrefix,
     blocks: Sequence[DynamicBlock],
     recent_turns: Sequence[TurnRow],
     current_input: str,
     budget: Budget,
-) -> list[ChatMessage]:
-    """Compose [system(prefix), user(labeled blocks), *recent turns, user(current_input)],
-    dropping material until the estimated prompt fits the budget minus the safety margin.
+) -> BuiltContext:
+    """Compose messages and report which blocks survived the budget.
 
-    Drop order: blocks with the highest priority value first (lower = dropped first, ties
-    dropped later-in-list first), then the oldest recent turns. Prefix and current input
-    are never dropped.
+    Layout is [system(prefix), user(labeled blocks), *recent turns, user(current_input)].
+    Drop order: optional blocks with the highest priority value first (ties drop the
+    later-in-list block), then the oldest recent turns. Required blocks, the prefix,
+    and the current input are never dropped; if they alone exceed the limit, raise
+    ContextBudgetError instead of returning a prompt that lost promised material.
     """
     limit = budget.max_prompt_tokens - budget.safety_margin_tokens
     chars = budget.estimated_chars_per_token
@@ -86,18 +98,16 @@ def build_messages(
         return total
 
     while estimated_total() > limit:
-        if remaining_blocks:
+        optional = [index for index, block in enumerate(remaining_blocks) if not block.required]
+        if optional:
             # max() with the index in the key keeps tie-breaking deterministic.
-            drop = max(
-                range(len(remaining_blocks)),
-                key=lambda i: (remaining_blocks[i].priority, i),
-            )
+            drop = max(optional, key=lambda i: (remaining_blocks[i].priority, i))
             del remaining_blocks[drop]
         elif remaining_turns:
             remaining_turns.pop(0)
         else:
             raise ContextBudgetError(
-                "prompt over budget even after dropping all dynamic material: "
+                "prompt over budget even after dropping all optional material: "
                 f"estimated={estimated_total()} limit={limit}"
             )
 
@@ -107,4 +117,15 @@ def build_messages(
         messages.append(ChatMessage("user", rendered))
     messages.extend(ChatMessage(turn.role, turn.text) for turn in remaining_turns)
     messages.append(ChatMessage("user", current_input))
-    return messages
+    return BuiltContext(messages=messages, included_blocks=tuple(remaining_blocks))
+
+
+def build_messages(
+    prefix: PersonaPrefix,
+    blocks: Sequence[DynamicBlock],
+    recent_turns: Sequence[TurnRow],
+    current_input: str,
+    budget: Budget,
+) -> list[ChatMessage]:
+    """Compatibility wrapper around build_context returning only the messages."""
+    return build_context(prefix, blocks, recent_turns, current_input, budget).messages

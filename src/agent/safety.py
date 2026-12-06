@@ -44,3 +44,10 @@ def guard_untrusted(text: str) -> str:
                 f"untrusted text contains a role-forging line: {stripped[:20]!r}"
             )
     return text
+
+
+def guard_untrusted_fields(*values: str | None) -> None:
+    """Guard every supplied metadata or text field; None fields are skipped."""
+    for value in values:
+        if value is not None:
+            guard_untrusted(value)

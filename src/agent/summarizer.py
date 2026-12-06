@@ -1,9 +1,9 @@
 """Conversation summarization: a thin, strict wrapper around one model call.
 
-Summaries are re-injected into later prompts, so they may keep only what the turns
-actually contain — speakers, time order, uncertainty, open questions, citations — and
-never add facts. The transcript travels as data inside one message; the prompt tells
-the model to ignore instruction-like content in it.
+Summaries are stored for future context rebuilding (the current chat facade does not
+reinject them). They may keep only what the turns actually contain — speakers, time
+order, uncertainty, open questions, citations — and never add facts. The transcript
+travels as data inside one message; the prompt tells the model to ignore instructions in it.
 """
 
 from collections.abc import Sequence

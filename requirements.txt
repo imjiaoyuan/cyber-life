@@ -1,11 +1,12 @@
 # System packages from pacman (extra repo) — versions verified on this machine.
 # Do NOT pip-install these: pacman owns them. Regenerate with:
-#   pacman -Q python-openai python-pydantic python-fastapi uvicorn python-httpx python-pytest mypy ruff
-openai==3.14.1        # pacman: python-openai
+#   pacman -Q python-openai python-pydantic python-fastapi uvicorn python-httpx python-httpx2 python-pytest mypy ruff
+openai==3.15.0        # pacman: python-openai
 pydantic==2.14.4      # pacman: python-pydantic
-fastapi==0.165.0      # pacman: python-fastapi
+fastapi==0.165.1      # pacman: python-fastapi
 uvicorn==0.54.0       # pacman: uvicorn
-httpx==0.29.0         # pacman: python-httpx (openai and fastapi TestClient dependency)
+httpx==0.29.0         # pacman: python-httpx
+httpx2==2.13.1        # pacman: python-httpx2 (current SDK/TestClient tests)
 pytest==9.2.0         # pacman: python-pytest
 mypy==2.4.0           # pacman: mypy
 ruff==0.17.6          # pacman: ruff

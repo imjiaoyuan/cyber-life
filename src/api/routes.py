@@ -2,9 +2,8 @@
 
 Routes hold no agent internals: they talk to ``app.state.core`` (the facade), to the
 typed read-only repositories for listings the facade does not expose, and to
-``contracts.api`` schemas. SQL outside the repo modules is the one sanctioned
-exception here (docs/http-seams.md): the facade has no session/turn/memory listing
-method, so the memory listing query is read-only and built in this module.
+``contracts.api`` schemas. All SQL lives in the store repositories; routes never
+issue queries themselves.
 """
 
 import json
@@ -20,22 +19,28 @@ from agent import (
     ModelError,
     OutputPolicyViolation,
     SessionNotFound,
+    UntrustedContentError,
     UserMismatch,
 )
 from agent.log import get_logger
-from agent.store.repos import SessionRepo, TurnRepo
-from agent.store.schema import MemoryRow, SessionRow, Store, TurnRow
+from agent.store.repos import MemoryRepo, SessionRepo, TurnRepo
+from agent.store.schema import SessionRow, Store, TurnRow
 from contracts.api import (
+    CharacterOut,
     ChatOut,
     ChatRequest,
+    EvidenceOut,
     HealthOut,
     MemoryAction,
     MemoryOut,
+    PersonaSectionOut,
     SessionCreate,
     SessionOut,
+    SimulatedPeriodOut,
     TurnOut,
 )
 from contracts.release import CharacterManifest
+from contracts.topic import TopicMaterial
 
 from .errors import as_http_error, build_modern_material
 
@@ -46,11 +51,6 @@ logger = get_logger(__name__)
 router = APIRouter(prefix="/api/v1")
 
 MemoryStatus = Literal["candidate", "confirmed", "withdrawn"]
-
-_MEMORY_SELECT = (
-    "SELECT memory_id, user_id, character_id, scope, content, status,"
-    " source_turn_id, created_at, decided_at, expires_at FROM memories"
-)
 
 
 def _core(request: Request) -> AgentCore:
@@ -77,6 +77,52 @@ def _owned_session(store: Store, session_id: str, user_id: str) -> SessionRow:
     return row
 
 
+def _session_out(row: SessionRow, topic: TopicMaterial | None) -> SessionOut:
+    return SessionOut(
+        session_id=row.session_id,
+        character_id=row.character_id,
+        character_version=row.character_version,
+        user_id=row.user_id,
+        created_at=row.created_at,
+        topic=topic,
+    )
+
+
+def _character_out(manifest: CharacterManifest) -> CharacterOut:
+    return CharacterOut(
+        schema_version=manifest.schema_version,
+        character_id=manifest.character_id,
+        display_name=manifest.display_name,
+        language=manifest.language,
+        persona_version=manifest.persona_version,
+        simulated_period=SimulatedPeriodOut(
+            label=manifest.simulated_period.label,
+            start=manifest.simulated_period.start,
+            end=manifest.simulated_period.end,
+        ),
+        knowledge_boundary=manifest.knowledge_boundary,
+        persona_sections=[
+            PersonaSectionOut(
+                key=section.key,
+                title=section.title,
+                text=section.text,
+                claim_ids=list(section.claim_ids),
+            )
+            for section in manifest.persona_sections
+        ],
+        evidence_index=[
+            EvidenceOut(
+                claim_id=ref.claim_id,
+                text=ref.text,
+                source_ref=ref.source_ref,
+                confidence=ref.confidence,
+                period=ref.period,
+            )
+            for ref in manifest.evidence_index
+        ],
+    )
+
+
 def _turn_out(row: TurnRow) -> TurnOut:
     return TurnOut(
         turn_id=row.turn_id,
@@ -90,21 +136,6 @@ def _turn_out(row: TurnRow) -> TurnOut:
     )
 
 
-def _memory_row(row: tuple[object, ...]) -> MemoryRow:
-    return MemoryRow(
-        memory_id=str(row[0]),
-        user_id=str(row[1]),
-        character_id=str(row[2]),
-        scope=str(row[3]),
-        content=str(row[4]),
-        status=str(row[5]),
-        source_turn_id=None if row[6] is None else str(row[6]),
-        created_at=str(row[7]),
-        decided_at=None if row[8] is None else str(row[8]),
-        expires_at=None if row[9] is None else str(row[9]),
-    )
-
-
 @router.get("/health", response_model=HealthOut)
 def health(request: Request) -> HealthOut:
     manifest = _manifest(request)
@@ -115,16 +146,31 @@ def health(request: Request) -> HealthOut:
     )
 
 
+@router.get("/character", response_model=CharacterOut)
+def character(request: Request) -> CharacterOut:
+    return _character_out(_manifest(request))
+
+
 @router.post("/sessions", response_model=SessionOut, status_code=201)
 def create_session(payload: SessionCreate, request: Request) -> SessionOut:
-    row = _core(request).create_session(payload.user_id)
-    logger.info("session created session=%s", row.session_id)
-    return SessionOut.model_validate(row)
+    core = _core(request)
+    try:
+        row = core.create_session(payload.user_id, topic=payload.topic)
+        topic = core.get_topic(row.session_id, payload.user_id)
+    except (UntrustedContentError, ContextBudgetError) as exc:
+        raise as_http_error(exc) from exc
+    logger.info("session created session=%s topic=%s", row.session_id, topic is not None)
+    return _session_out(row, topic)
 
 
 @router.get("/sessions/{session_id}", response_model=SessionOut)
 def get_session(session_id: str, user_id: str, request: Request) -> SessionOut:
-    return SessionOut.model_validate(_owned_session(_store(request), session_id, user_id))
+    row = _owned_session(_store(request), session_id, user_id)
+    try:
+        topic = _core(request).get_topic(session_id, user_id)
+    except (SessionNotFound, UserMismatch) as exc:
+        raise as_http_error(exc) from exc
+    return _session_out(row, topic)
 
 
 @router.get("/sessions/{session_id}/turns", response_model=list[TurnOut])
@@ -150,6 +196,7 @@ def chat(session_id: str, payload: ChatRequest, request: Request) -> ChatOut:
         OutputPolicyViolation,
         ContextBudgetError,
         ModelError,
+        UntrustedContentError,
     ) as exc:
         raise as_http_error(exc) from exc
     logger.info(
@@ -176,17 +223,10 @@ def list_memories(
     status: MemoryStatus | None = None,
     character_id: str | None = None,
 ) -> list[MemoryOut]:
-    query = _MEMORY_SELECT + " WHERE user_id = ?"
-    params: list[str] = [user_id]
-    if status is not None:
-        query += " AND status = ?"
-        params.append(status)
-    if character_id is not None:
-        query += " AND character_id = ?"
-        params.append(character_id)
-    query += " ORDER BY created_at, rowid"
-    rows = _store(request).conn.execute(query, params).fetchall()
-    memories = [MemoryOut.model_validate(_memory_row(row)) for row in rows]
+    rows = MemoryRepo(_store(request)).list_for_user(
+        user_id, status=status, character_id=character_id
+    )
+    memories = [MemoryOut.model_validate(row) for row in rows]
     logger.info("memories listed user=%s count=%d", user_id, len(memories))
     return memories
 

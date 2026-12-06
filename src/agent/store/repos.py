@@ -9,13 +9,34 @@ import json
 import sqlite3
 from uuid import uuid4
 
-from .schema import MemoryRow, SessionRow, Store, SummaryRow, TurnRow, utc_now_iso
+from .schema import MemoryRow, SessionRow, Store, SummaryRow, TopicRow, TurnRow, utc_now_iso
 
-__all__ = ["MemoryRepo", "SessionRepo", "SummaryRepo", "TurnRepo"]
+__all__ = ["MemoryRepo", "SessionRepo", "SummaryRepo", "TopicRepo", "TurnRepo"]
 
 
 def _new_id() -> str:
     return uuid4().hex
+
+
+def _insert_topic(
+    conn: sqlite3.Connection, row: TopicRow, session_id: str, created_at: str
+) -> None:
+    conn.execute(
+        "INSERT INTO session_topics"
+        " (session_id, title, url, content_type, author, retrieved_at, text,"
+        " authorized, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            session_id,
+            row.title,
+            row.url,
+            row.content_type,
+            row.author,
+            row.retrieved_at,
+            row.text,
+            int(row.authorized),
+            created_at,
+        ),
+    )
 
 
 class SessionRepo:
@@ -23,21 +44,51 @@ class SessionRepo:
         self._store = store
 
     def add(self, row: SessionRow) -> SessionRow:
+        session, _ = self.add_with_topic(row, None)
+        return session
+
+    def add_with_topic(
+        self, row: SessionRow, topic: TopicRow | None
+    ) -> tuple[SessionRow, TopicRow | None]:
+        """Insert a session and its optional topic snapshot in one transaction."""
         session_id = row.session_id or _new_id()
         created_at = row.created_at or utc_now_iso()
-        self._store.conn.execute(
-            "INSERT INTO sessions"
-            " (session_id, character_id, character_version, user_id, created_at)"
-            " VALUES (?, ?, ?, ?, ?)",
-            (session_id, row.character_id, row.character_version, row.user_id, created_at),
-        )
-        self._store.conn.commit()
-        return SessionRow(
-            session_id=session_id,
-            character_id=row.character_id,
-            character_version=row.character_version,
-            user_id=row.user_id,
-            created_at=created_at,
+        topic_created_at = topic.created_at or utc_now_iso() if topic is not None else ""
+        conn = self._store.conn
+        try:
+            conn.execute(
+                "INSERT INTO sessions"
+                " (session_id, character_id, character_version, user_id, created_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (session_id, row.character_id, row.character_version, row.user_id, created_at),
+            )
+            stored_topic = None
+            if topic is not None:
+                stored_topic = TopicRow(
+                    session_id=session_id,
+                    title=topic.title,
+                    url=topic.url,
+                    content_type=topic.content_type,
+                    author=topic.author,
+                    retrieved_at=topic.retrieved_at,
+                    text=topic.text,
+                    authorized=topic.authorized,
+                    created_at=topic_created_at,
+                )
+                _insert_topic(conn, stored_topic, session_id, topic_created_at)
+            conn.commit()
+        except sqlite3.IntegrityError as exc:
+            conn.rollback()
+            raise ValueError("session or topic violated a storage constraint") from exc
+        return (
+            SessionRow(
+                session_id=session_id,
+                character_id=row.character_id,
+                character_version=row.character_version,
+                user_id=row.user_id,
+                created_at=created_at,
+            ),
+            stored_topic,
         )
 
     def get(self, session_id: str) -> SessionRow | None:
@@ -54,6 +105,54 @@ class SessionRepo:
             character_version=row[2],
             user_id=row[3],
             created_at=row[4],
+        )
+
+
+class TopicRepo:
+    def __init__(self, store: Store) -> None:
+        self._store = store
+
+    def add(self, row: TopicRow) -> TopicRow:
+        """Insert an immutable topic snapshot for an existing session."""
+        if not row.session_id:
+            raise ValueError("topic requires a session id")
+        created_at = row.created_at or utc_now_iso()
+        try:
+            _insert_topic(self._store.conn, row, row.session_id, created_at)
+        except sqlite3.IntegrityError as exc:
+            self._store.conn.rollback()
+            raise ValueError("topic violated a storage constraint") from exc
+        self._store.conn.commit()
+        return TopicRow(
+            session_id=row.session_id,
+            title=row.title,
+            url=row.url,
+            content_type=row.content_type,
+            author=row.author,
+            retrieved_at=row.retrieved_at,
+            text=row.text,
+            authorized=row.authorized,
+            created_at=created_at,
+        )
+
+    def get(self, session_id: str) -> TopicRow | None:
+        row = self._store.conn.execute(
+            "SELECT session_id, title, url, content_type, author, retrieved_at, text,"
+            " authorized, created_at FROM session_topics WHERE session_id = ?",
+            (session_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return TopicRow(
+            session_id=row[0],
+            title=row[1],
+            url=row[2],
+            content_type=row[3],
+            author=row[4],
+            retrieved_at=row[5],
+            text=row[6],
+            authorized=bool(row[7]),
+            created_at=row[8],
         )
 
 
@@ -200,6 +299,30 @@ class MemoryRepo:
         )
         self._store.conn.commit()
         return self.get(memory_id)
+
+    def list_for_user(
+        self,
+        user_id: str,
+        *,
+        status: str | None = None,
+        character_id: str | None = None,
+    ) -> list[MemoryRow]:
+        """All memory rows owned by a user, oldest first; optional exact filters."""
+        query = (
+            "SELECT memory_id, user_id, character_id, scope, content, status,"
+            " source_turn_id, created_at, decided_at, expires_at FROM memories"
+            " WHERE user_id = ?"
+        )
+        params: list[str] = [user_id]
+        if status is not None:
+            query += " AND status = ?"
+            params.append(status)
+        if character_id is not None:
+            query += " AND character_id = ?"
+            params.append(character_id)
+        query += " ORDER BY created_at, rowid"
+        rows = self._store.conn.execute(query, params).fetchall()
+        return [self._row(row) for row in rows]
 
     def recall(self, user_id: str, character_id: str, query: str, *, cap: int) -> list[MemoryRow]:
         """Confirmed, unexpired memories matching the FTS query, newest first.

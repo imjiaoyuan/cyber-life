@@ -9,25 +9,33 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .topic import TopicMaterial
+
 __all__ = [
+    "CharacterOut",
     "ChatOut",
     "ChatRequest",
+    "EvidenceOut",
     "HealthOut",
     "MemoryAction",
     "MemoryOut",
     "ModernMaterialIn",
+    "PersonaSectionOut",
     "SessionCreate",
     "SessionOut",
+    "SimulatedPeriodOut",
+    "TopicMaterial",
     "TurnOut",
 ]
 
 
 class SessionCreate(BaseModel):
-    """Open a new session for a user."""
+    """Open a new session for a user, optionally pinning one authorized topic."""
 
     model_config = ConfigDict(extra="forbid")
 
     user_id: str = Field(min_length=1, max_length=128)
+    topic: TopicMaterial | None = None
 
 
 class SessionOut(BaseModel):
@@ -40,6 +48,7 @@ class SessionOut(BaseModel):
     character_version: str
     user_id: str
     created_at: str
+    topic: TopicMaterial | None = None
 
 
 class ModernMaterialIn(BaseModel):
@@ -132,3 +141,57 @@ class HealthOut(BaseModel):
     status: str
     character_id: str
     persona_version: str
+
+
+class SimulatedPeriodOut(BaseModel):
+    """The released life stage or time range being simulated."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str
+    start: str | None
+    end: str | None
+
+
+class PersonaSectionOut(BaseModel):
+    """One reviewed persona section; text and claims are public release material."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    key: str
+    title: str
+    text: str
+    claim_ids: list[str]
+
+
+class EvidenceOut(BaseModel):
+    """One reviewed evidence claim from the public release index."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    claim_id: str
+    text: str
+    source_ref: str
+    confidence: str
+    period: str
+
+
+class CharacterOut(BaseModel):
+    """Safe, public metadata of the loaded character release.
+
+    Checksums and anything outside the released manifest are never exposed. The
+    manifest has no separate disputes field, so none is invented here;
+    ``knowledge_boundary`` is returned as released.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: int
+    character_id: str
+    display_name: str
+    language: str
+    persona_version: str
+    simulated_period: SimulatedPeriodOut
+    knowledge_boundary: str
+    persona_sections: list[PersonaSectionOut]
+    evidence_index: list[EvidenceOut]

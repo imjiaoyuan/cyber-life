@@ -13,6 +13,7 @@ from .facade import (
 )
 from .memory import MemoryNotFound
 from .model_client import ModelError
+from .safety import UntrustedContentError
 
 __all__ = [
     "AgentConfig",
@@ -25,6 +26,7 @@ __all__ = [
     "ModernMaterial",
     "OutputPolicyViolation",
     "SessionNotFound",
+    "UntrustedContentError",
     "UserMismatch",
     "load_config",
 ]

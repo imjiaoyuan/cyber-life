@@ -1,596 +1,68 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cyber Life · 历史人物模拟对话</title>
-<style>
-  :root { color-scheme: light; }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    height: 100vh;
-    display: flex;
-    flex-direction: column;
-    font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans CJK SC", sans-serif;
-    font-size: 15px;
-    line-height: 1.6;
-    color: #1f2933;
-    background: #f4f5f7;
-  }
-  header {
-    padding: 10px 16px;
-    background: #fff;
-    border-bottom: 1px solid #dfe3e8;
-  }
-  h1 { margin: 0 0 6px; font-size: 16px; letter-spacing: .02em; }
-  .tag {
-    margin-left: 8px;
-    padding: 1px 8px;
-    font-size: 11px;
-    font-weight: 400;
-    color: #92400e;
-    background: #fef3c7;
-    border-radius: 999px;
-    vertical-align: middle;
-  }
-  .session-form {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-  .session-form label { font-size: 12px; color: #4b5563; }
-  input, textarea {
-    font: inherit;
-    padding: 4px 8px;
-    color: inherit;
-    background: #fff;
-    border: 1px solid #cbd2d9;
-    border-radius: 6px;
-  }
-  button {
-    font: inherit;
-    padding: 6px 14px;
-    color: #fff;
-    background: #1f2933;
-    border: 1px solid #1f2933;
-    border-radius: 8px;
-    cursor: pointer;
-  }
-  button:disabled { opacity: .5; cursor: not-allowed; }
-  .session-info {
-    margin: 6px 0 0;
-    font-size: 12px;
-    color: #6b7280;
-    word-break: break-all;
-  }
-  main {
-    flex: 1;
-    min-height: 0;
-    width: 100%;
-    max-width: 880px;
-    margin: 0 auto;
-    padding: 12px 16px 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-  .thread {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding-right: 4px;
-  }
-  .msg {
-    max-width: 78%;
-    padding: 8px 12px;
-    border: 1px solid transparent;
-    border-radius: 12px;
-  }
-  .msg.assistant { align-self: flex-start; background: #fff; border-color: #dfe3e8; }
-  .msg.user { align-self: flex-end; background: #dbeafe; border-color: #bfdbfe; }
-  .msg.error {
-    align-self: stretch;
-    max-width: 100%;
-    color: #991b1b;
-    background: #fef2f2;
-    border-color: #fecaca;
-  }
-  .msg-role { font-size: 11px; color: #6b7280; }
-  .msg-text { margin: 2px 0 0; white-space: pre-wrap; word-break: break-word; }
-  .notice { align-self: center; font-size: 12px; color: #6b7280; text-align: center; }
-  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-  .chip {
-    max-width: 100%;
-    padding: 0 8px;
-    overflow: hidden;
-    font-family: ui-monospace, monospace;
-    font-size: 11px;
-    color: #3730a3;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    background: #eef2ff;
-    border: 1px solid #c7d2fe;
-    border-radius: 999px;
-  }
-  .usage { margin-top: 6px; font-size: 11px; color: #6b7280; }
-  .memories { margin-top: 8px; padding-top: 6px; border-top: 1px dashed #dfe3e8; display: grid; gap: 6px; }
-  .memories-title { font-size: 11px; color: #6b7280; }
-  .memory { padding: 6px 8px; background: #fafafa; border: 1px solid #e5e7eb; border-radius: 8px; }
-  .memory-meta { font-size: 11px; color: #6b7280; }
-  .memory-content { margin: 2px 0 4px; font-size: 13px; word-break: break-word; }
-  .memory-content.decided { color: #6b7280; text-decoration: line-through; }
-  .memory-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .memory-actions .mini {
-    padding: 2px 10px;
-    font-size: 12px;
-    color: #1f2933;
-    background: #fff;
-    border-color: #cbd2d9;
-  }
-  .memory-result { font-size: 12px; color: #6b7280; }
-  .memory-result.ok { color: #047857; }
-  .memory-result.bad { color: #b91c1c; }
-  .composer {
-    display: grid;
-    gap: 8px;
-    padding: 10px;
-    background: #fff;
-    border: 1px solid #dfe3e8;
-    border-radius: 12px;
-  }
-  .composer textarea { width: 100%; resize: vertical; }
-  .composer-row { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
-  .composer-row .hint { margin: 0 auto 0 0; }
-  .material { padding: 6px 8px; background: #fafafa; border: 1px solid #e5e7eb; border-radius: 8px; }
-  .material summary { font-size: 13px; color: #374151; cursor: pointer; }
-  .material-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
-  .material-grid label { display: grid; gap: 2px; font-size: 12px; color: #4b5563; }
-  .material-grid .wide { grid-column: 1 / -1; }
-  .material-grid input, .material-grid textarea { width: 100%; font-size: 13px; }
-  .hint { margin: 0; font-size: 12px; color: #6b7280; }
-  .hint.bad { color: #b91c1c; }
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-  @media (max-width: 640px) {
-    .msg { max-width: 92%; }
-    .material-grid { grid-template-columns: 1fr; }
-  }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="有据可循的历史人物模拟对话。话题材料、历史证据和用户记忆分别留档。">
+  <title>Cyber Life · 历史人物档案馆</title>
+  <link rel="stylesheet" href="/static/archive.css">
+  <link rel="stylesheet" href="/static/dialogue.css">
+  <script src="/static/dialogue.js" defer></script>
 </head>
 <body>
-<header>
-  <h1>Cyber Life 历史人物对话<span class="tag">AI 模拟角色，非本人</span></h1>
-  <form id="session-form" class="session-form" autocomplete="off" novalidate>
-    <label for="user-id">用户 ID</label>
-    <input id="user-id" name="user_id" maxlength="128" placeholder="例如 alice">
-    <button id="start-session" type="submit">开始会话</button>
-  </form>
-  <p id="session-info" class="session-info">尚未开始会话</p>
-</header>
-
-<main>
-  <div id="thread" class="thread" aria-live="polite"></div>
-
-  <form id="chat-form" class="composer" novalidate>
-    <details id="material-panel" class="material">
-      <summary>现代素材（可选，附加到下一条消息）</summary>
-      <div class="material-grid">
-        <label>标题
-          <input id="material-title" maxlength="200" placeholder="新闻标题">
-        </label>
-        <label>链接
-          <input id="material-url" type="url" placeholder="https://...">
-        </label>
-        <label>抓取时间（本地时间）
-          <input id="material-retrieved-at" type="datetime-local">
-        </label>
-        <label>时区偏移
-          <input id="material-offset" value="+08:00" placeholder="+08:00">
-        </label>
-        <label class="wide">正文
-          <textarea id="material-text" rows="3" maxlength="20000"></textarea>
-        </label>
-      </div>
-      <p id="material-hint" class="hint">填写后会在发送下一条消息时附带，并随后清空。</p>
-    </details>
-    <label class="visually-hidden" for="chat-text">消息</label>
-    <textarea id="chat-text" rows="3" maxlength="8000" placeholder="请输入你的问题或评论…" disabled></textarea>
-    <div class="composer-row">
-      <span id="composer-hint" class="hint">先填写用户 ID 并开始会话。</span>
-      <button id="send" type="submit" disabled>发送</button>
+<div class="paper-grain" aria-hidden="true"></div>
+<a class="skip-link" href="#main">跳到主要内容</a>
+<div class="archive-shell">
+  <aside class="archive-sidebar">
+    <div class="archive-brand"><span class="brand-seal">史</span><span class="brand-text"><strong>历史人物档案馆</strong><em>CYBER LIFE ARCHIVE</em></span></div>
+    <div class="sidebar-caption">有据可循的模拟对话 <span>01</span></div>
+    <nav class="archive-nav" aria-label="档案馆导航">
+      <button class="nav-item active" id="new-session" type="button"><span>＋ 新建话题会话</span></button>
+      <span class="nav-section-label">此浏览器保存的会话索引</span>
+      <div id="session-list" class="session-list"></div>
+    </nav>
+    <div class="sidebar-fieldnote"><span class="fieldnote-index">EVIDENCE BEFORE INFERENCE</span><p>历史证据归历史，<br>模拟推演归模拟。</p><span>不自动抓取 · 不向外发布</span></div>
+    <div class="sidebar-user"><span class="user-avatar">访</span><span><strong>本机单用户模式</strong><em>身份标识不是登录凭据</em></span></div>
+  </aside>
+  <main class="archive-main" id="main">
+    <header class="archive-topbar"><div class="topbar-context"><span>HISTORICAL DIALOGUE / 历史人物模拟</span><strong id="page-title">新建话题卷宗</strong></div><span id="connection" class="connection" role="status">正在连接…</span></header>
+    <div class="archive-content">
+      <div class="simulation-note"><strong>AI 模拟，不是真实人物。</strong> 基础话题会话已接通；行动提交、后续更新和结局纪事尚未实现。回答不代表历史人物的真实现代立场。长对话摘要尚未回注，不保证延续早期细节。</div>
+      <div id="error" class="error-box hidden" role="alert"></div>
+      <noscript><p class="error-box">请启用 JavaScript 后使用对话。页面不会自动加载外部脚本或字体。</p></noscript>
+      <section id="opening" aria-labelledby="opening-title">
+        <div class="landing-head">
+          <div class="hero-map" aria-hidden="true"><svg viewBox="0 0 700 220"><path d="M18 172C100 110 144 160 211 103s104 23 179-30 134 13 224-49"/><path d="M38 184C118 139 166 176 229 121s121 9 179-29 113 7 184-38"/><circle cx="18" cy="172" r="5"/><circle cx="211" cy="103" r="5"/><circle cx="390" cy="73" r="5"/><circle cx="614" cy="24" r="5"/></svg></div>
+          <div class="archive-index"><span>NEW DOSSIER</span><i></i><span>从一份授权材料开始</span></div>
+          <h1 id="opening-title">与历史相遇，<br><em>让每次推演有据可循。</em></h1>
+          <p class="hero-sub">选定一个问题、回答或文章，粘贴你获准使用的摘要，再与当前已加载的角色自由讨论。</p>
+        </div>
+        <form id="topic-form" class="task-dossier topic-form">
+          <header class="dossier-head"><div><span class="document-number">TOPIC SNAPSHOT</span><h2>建立话题卷宗</h2></div><span class="dossier-status">材料版本在开题时固定</span></header>
+          <label for="topic-title">材料标题</label><input id="topic-title" name="title" required maxlength="300" placeholder="原问题、回答或文章的标题">
+          <div class="form-columns"><div><label for="topic-url">原始链接（HTTP / HTTPS）</label><input id="topic-url" name="url" type="url" required maxlength="2000" placeholder="https://www.zhihu.com/question/…"></div><div><label for="topic-type">材料类型</label><select id="topic-type" name="content_type"><option value="question">问题</option><option value="answer">回答</option><option value="article">文章</option><option value="other">其他材料</option></select></div></div>
+          <div class="form-columns"><div><label for="topic-author">原作者 / 机构（回答必须填写）</label><input id="topic-author" name="author" maxlength="300" placeholder="保留原作者署名"></div><div><label for="topic-date">材料获取时间（本地时区）</label><input id="topic-date" name="retrieved_at" type="datetime-local" required></div></div>
+          <label for="topic-text">获准使用的摘要或片段</label><textarea id="topic-text" name="text" rows="8" required maxlength="20000" placeholder="粘贴与你的问题相关、且获准存储和发送给模型的内容。不自动抓取链接，不应粘贴私密信息或未经许可的全文。"></textarea>
+          <p class="fineprint">这是用户提供的话题材料，不是已核验的历史证据或实时新闻。链接只记录来源，系统不会自动读取网页。新材料请另开会话。</p>
+          <label class="consent"><input id="topic-authorized" name="authorized" type="checkbox" required><span>我确认有权使用这些材料，并同意将其保存在本地数据库，在本会话对话时发送给配置的外部模型服务。回答材料已保留作者与独立链接。</span></label>
+          <div class="composer-toolbar"><span class="fineprint">仅在本产品内生成模拟内容</span><button class="primary-btn" id="create-session" type="submit" disabled>建立话题会话 →</button></div>
+        </form>
+      </section>
+      <section id="conversation" class="hidden" aria-labelledby="conversation-title">
+        <div class="conversation-head"><div><div class="archive-index"><span>ACTIVE DOSSIER</span><i></i><span>话题讨论</span></div><h1 id="conversation-title"></h1><p id="session-meta" class="fineprint"></p></div><button id="reload-session" class="topbar-button" type="button">重新加载记录</button></div>
+        <details class="source-panel"><summary>查看开题材料与署名（用户提供 · 非历史证据）</summary><div id="topic-details"></div></details>
+        <div id="turns" class="turns" role="log" aria-label="对话记录" aria-live="polite"></div>
+        <form id="chat-form" class="chat-composer"><label for="message">你的评论或问题</label><textarea id="message" rows="4" maxlength="8000" required placeholder="围绕话题提问、提出设想，或请角色解释依据。Ctrl / ⌘ + Enter 发送。"></textarea><div class="composer-toolbar"><span id="generation-state" role="status">提交后会调用外部模型；失败不会伪装成功。</span><button id="send-message" class="primary-btn" type="submit">发送评论 →</button></div></form>
+        <p class="fineprint">没有自动重试：模型失败时，你已提交的问题可能仍保留在记录中，请先查看记录。这里只生成对话，不会执行角色提出的行动。</p>
+      </section>
     </div>
-  </form>
-</main>
-
-<script>
-'use strict';
-
-const API = '/api/v1';
-
-const state = {
-  userId: null,
-  sessionId: null,
-  busy: false,
-};
-
-const thread = document.getElementById('thread');
-const sessionForm = document.getElementById('session-form');
-const userIdInput = document.getElementById('user-id');
-const startButton = document.getElementById('start-session');
-const sessionInfo = document.getElementById('session-info');
-const chatForm = document.getElementById('chat-form');
-const chatText = document.getElementById('chat-text');
-const sendButton = document.getElementById('send');
-const composerHint = document.getElementById('composer-hint');
-const materialPanel = document.getElementById('material-panel');
-const materialTitle = document.getElementById('material-title');
-const materialUrl = document.getElementById('material-url');
-const materialRetrievedAt = document.getElementById('material-retrieved-at');
-const materialOffset = document.getElementById('material-offset');
-const materialText = document.getElementById('material-text');
-const materialHint = document.getElementById('material-hint');
-
-class ApiError extends Error {
-  constructor(status, detail, violations) {
-    super(`HTTP ${status === null ? 'network' : status}`);
-    this.name = 'ApiError';
-    this.status = status;
-    this.detail = detail;
-    this.violations = violations;
-  }
-}
-
-function el(tag, className, text) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function scrollThread() {
-  thread.scrollTop = thread.scrollHeight;
-}
-
-async function request(method, url, body) {
-  const init = { method, headers: { Accept: 'application/json' } };
-  if (body !== undefined) {
-    init.headers['Content-Type'] = 'application/json';
-    init.body = JSON.stringify(body);
-  }
-  let response;
-  try {
-    response = await fetch(url, init);
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new ApiError(null, `请求失败：${reason}`);
-  }
-  const raw = await response.text();
-  let data = null;
-  if (raw) {
-    try {
-      data = JSON.parse(raw);
-    } catch (error) {
-      data = null;
-    }
-  }
-  if (!response.ok) {
-    const detail = data !== null && typeof data === 'object' && 'detail' in data
-      ? data.detail
-      : (raw || response.statusText);
-    const violations = data !== null && typeof data === 'object' && Array.isArray(data.violations)
-      ? data.violations
-      : null;
-    throw new ApiError(response.status, detail, violations);
-  }
-  return data;
-}
-
-function describeDetail(detail, violations) {
-  if (detail === 'output_policy') {
-    let text = '违反输出策略';
-    if (Array.isArray(violations) && violations.length > 0) {
-      text += `：${violations.join('、')}`;
-    }
-    return text;
-  }
-  if (typeof detail === 'string') return detail;
-  if (Array.isArray(detail)) {
-    return detail.map((item) => {
-      if (item !== null && typeof item === 'object' && typeof item.msg === 'string') {
-        const loc = Array.isArray(item.loc) ? item.loc.filter((part) => part !== 'body').join('.') : '';
-        return loc === '' ? item.msg : `${loc}: ${item.msg}`;
-      }
-      return JSON.stringify(item);
-    }).join('；');
-  }
-  if (detail === undefined || detail === null) return '未知错误';
-  return JSON.stringify(detail);
-}
-
-function appendError(status, detail, violations) {
-  const bubble = el('div', 'msg error');
-  bubble.appendChild(el('div', 'msg-role', status === null ? '网络错误' : `错误 · HTTP ${status}`));
-  bubble.appendChild(el('p', 'msg-text', describeDetail(detail, violations)));
-  thread.appendChild(bubble);
-  scrollThread();
-}
-
-function appendValidation(message) {
-  const bubble = el('div', 'msg error');
-  bubble.appendChild(el('div', 'msg-role', '输入有误'));
-  bubble.appendChild(el('p', 'msg-text', message));
-  thread.appendChild(bubble);
-  scrollThread();
-}
-
-function appendNotice(text) {
-  thread.appendChild(el('div', 'notice', text));
-  scrollThread();
-}
-
-function appendUserMessage(text, material) {
-  const bubble = el('div', 'msg user');
-  bubble.appendChild(el('div', 'msg-role', '你'));
-  bubble.appendChild(el('p', 'msg-text', text));
-  if (material !== null) {
-    bubble.appendChild(el('div', 'usage', `附带现代素材：${material.title}`));
-  }
-  thread.appendChild(bubble);
-  scrollThread();
-}
-
-function renderMemory(memory) {
-  const row = el('div', 'memory');
-  const meta = el('div', 'memory-meta', `${memory.scope} · ${memory.status}`);
-  const content = el('div', 'memory-content', memory.content);
-  const actions = el('div', 'memory-actions');
-  const confirmButton = el('button', 'mini', '确认');
-  const withdrawButton = el('button', 'mini', '撤回');
-  const result = el('span', 'memory-result', '');
-  confirmButton.type = 'button';
-  withdrawButton.type = 'button';
-  const buttons = [confirmButton, withdrawButton];
-
-  if (memory.status !== 'candidate') {
-    content.classList.add('decided');
-    confirmButton.disabled = true;
-    withdrawButton.disabled = true;
-  } else {
-    confirmButton.addEventListener('click', () => actOnMemory(memory, 'confirm', meta, content, buttons, result));
-    withdrawButton.addEventListener('click', () => actOnMemory(memory, 'withdraw', meta, content, buttons, result));
-  }
-
-  actions.appendChild(confirmButton);
-  actions.appendChild(withdrawButton);
-  actions.appendChild(result);
-  row.appendChild(meta);
-  row.appendChild(content);
-  row.appendChild(actions);
-  return row;
-}
-
-async function actOnMemory(memory, action, meta, content, buttons, result) {
-  for (const button of buttons) button.disabled = true;
-  result.className = 'memory-result';
-  result.textContent = '处理中…';
-  try {
-    const updated = await request(
-      'POST',
-      `${API}/memories/${encodeURIComponent(memory.memory_id)}/${action}`,
-      { user_id: state.userId },
-    );
-    meta.textContent = `${updated.scope} · ${updated.status}`;
-    content.classList.add('decided');
-    result.classList.add('ok');
-    result.textContent = `${action === 'confirm' ? '已确认' : '已撤回'}（${updated.status}）`;
-  } catch (error) {
-    for (const button of buttons) button.disabled = false;
-    if (error instanceof ApiError) {
-      result.classList.add('bad');
-      result.textContent = `${error.status === null ? '网络错误' : `HTTP ${error.status}`}：${describeDetail(error.detail, error.violations)}`;
-    } else {
-      throw error;
-    }
-  }
-}
-
-function appendAssistantMessage(payload) {
-  const bubble = el('div', 'msg assistant');
-  bubble.appendChild(el('div', 'msg-role', '模拟角色'));
-  bubble.appendChild(el('p', 'msg-text', payload.answer));
-
-  if (Array.isArray(payload.citations) && payload.citations.length > 0) {
-    const chips = el('div', 'chips');
-    for (const citation of payload.citations) {
-      const chip = el('span', 'chip', citation);
-      chip.title = citation;
-      chips.appendChild(chip);
-    }
-    bubble.appendChild(chips);
-  }
-
-  bubble.appendChild(el(
-    'div',
-    'usage',
-    `用量：输入 ${payload.prompt_tokens} tokens · 输出 ${payload.completion_tokens} tokens`,
-  ));
-
-  if (Array.isArray(payload.memory_candidates) && payload.memory_candidates.length > 0) {
-    const memories = el('div', 'memories');
-    memories.appendChild(el('div', 'memories-title', '记忆候选（需你确认后才会长期保存）'));
-    for (const memory of payload.memory_candidates) {
-      memories.appendChild(renderMemory(memory));
-    }
-    bubble.appendChild(memories);
-  }
-
-  thread.appendChild(bubble);
-  scrollThread();
-}
-
-function setMaterialHint(text, bad) {
-  materialHint.textContent = text;
-  materialHint.className = bad ? 'hint bad' : 'hint';
-}
-
-function defaultRetrievedAt() {
-  const now = new Date();
-  const pad = (value) => String(value).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
-}
-
-function clearMaterial() {
-  materialTitle.value = '';
-  materialUrl.value = '';
-  materialText.value = '';
-  materialRetrievedAt.value = defaultRetrievedAt();
-  materialOffset.value = '+08:00';
-  materialPanel.open = false;
-  setMaterialHint('填写后会在发送下一条消息时附带，并随后清空。', false);
-}
-
-function readMaterial() {
-  const title = materialTitle.value.trim();
-  const url = materialUrl.value.trim();
-  const text = materialText.value.trim();
-  if (title === '' && url === '' && text === '') return null;
-  if (title === '') throw new Error('现代素材缺少标题');
-  if (url === '') throw new Error('现代素材缺少链接');
-  let parsedUrl;
-  try {
-    parsedUrl = new URL(url);
-  } catch (error) {
-    throw new Error('现代素材链接不是合法的 URL');
-  }
-  if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-    throw new Error('现代素材链接必须是 http/https');
-  }
-  if (text === '') throw new Error('现代素材缺少正文');
-  const retrievedAt = materialRetrievedAt.value.trim();
-  if (retrievedAt === '') throw new Error('现代素材缺少抓取时间');
-  const offset = materialOffset.value.trim();
-  if (!/^[+-](0\d|1\d|2[0-3]):[0-5]\d$/.test(offset)) {
-    throw new Error('时区偏移格式应为 +08:00 或 -05:00');
-  }
-  return {
-    title,
-    url,
-    retrieved_at: `${retrievedAt}:00${offset}`,
-    text,
-  };
-}
-
-function setComposerEnabled(enabled) {
-  chatText.disabled = !enabled;
-  sendButton.disabled = !enabled || state.busy;
-  composerHint.textContent = enabled ? 'Ctrl + Enter 发送。' : '先填写用户 ID 并开始会话。';
-}
-
-async function startSession(event) {
-  event.preventDefault();
-  const userId = userIdInput.value.trim();
-  if (userId === '') {
-    appendValidation('请填写用户 ID');
-    return;
-  }
-  startButton.disabled = true;
-  try {
-    const session = await request('POST', `${API}/sessions`, { user_id: userId });
-    state.userId = session.user_id;
-    state.sessionId = session.session_id;
-    thread.replaceChildren();
-    clearMaterial();
-    sessionInfo.textContent = `会话 ${session.session_id} · 角色 ${session.character_id} v${session.character_version}`;
-    setComposerEnabled(true);
-    appendNotice('会话已开始。所有回复均为 AI 模拟，不代表历史人物本人的真实言论。');
-    chatText.focus();
-  } catch (error) {
-    if (error instanceof ApiError) {
-      appendError(error.status, error.detail, error.violations);
-    } else {
-      throw error;
-    }
-  } finally {
-    startButton.disabled = false;
-  }
-}
-
-async function sendMessage(event) {
-  event.preventDefault();
-  if (state.busy) return;
-  if (state.sessionId === null) {
-    appendValidation('请先开始会话');
-    return;
-  }
-  const text = chatText.value.trim();
-  if (text === '') {
-    appendValidation('消息不能为空');
-    return;
-  }
-  let material;
-  try {
-    material = readMaterial();
-  } catch (error) {
-    if (error instanceof Error) {
-      setMaterialHint(error.message, true);
-      materialPanel.open = true;
-      appendValidation(error.message);
-      return;
-    }
-    throw error;
-  }
-
-  state.busy = true;
-  sendButton.disabled = true;
-  appendUserMessage(text, material);
-  const body = { user_id: state.userId, text };
-  if (material !== null) body.modern_material = material;
-
-  try {
-    const payload = await request(
-      'POST',
-      `${API}/sessions/${encodeURIComponent(state.sessionId)}/chat`,
-      body,
-    );
-    appendAssistantMessage(payload);
-    // Keep whatever the user typed while waiting instead of wiping it.
-    if (chatText.value.trim() === text) chatText.value = '';
-    if (material !== null) clearMaterial();
-  } catch (error) {
-    if (error instanceof ApiError) {
-      appendError(error.status, error.detail, error.violations);
-    } else {
-      throw error;
-    }
-  } finally {
-    state.busy = false;
-    sendButton.disabled = false;
-    chatText.focus();
-  }
-}
-
-sessionForm.addEventListener('submit', startSession);
-chatForm.addEventListener('submit', sendMessage);
-chatText.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-    event.preventDefault();
-    sendMessage(event);
-  }
-});
-
-materialRetrievedAt.value = defaultRetrievedAt();
-</script>
+  </main>
+  <aside class="context-rail" aria-label="角色、记忆与数据说明">
+    <section class="archive-card character-card"><span class="archive-card-index">RELEASED CHARACTER</span><div class="character-seal" id="character-seal" aria-hidden="true">史</div><h2 id="character-name">读取当前角色…</h2><p id="character-meta" class="fineprint"></p><p id="character-boundaries" class="prose"></p><p class="fineprint">当前只使用服务端加载的角色版本，不把原稿中的张骞、班超演示规则当作经过考据的人设。</p></section>
+    <details class="archive-card evidence-panel"><summary>查看人物资料与历史依据</summary><div id="character-evidence"></div></details>
+    <section class="archive-card"><div class="card-section-head"><h2>记忆审阅</h2><button id="reload-memory" type="button">刷新</button></div><p class="fineprint">“请记住…”只产生候选，确认后才供召回。撤回不是物理删除。</p><div id="memories"></div></section>
+    <details class="archive-card privacy-panel"><summary>数据流与边界</summary><p>浏览器只保存随机访客标识和会话编号索引，不保存材料、对话或密钥。使用同一浏览器的人可以恢复这些会话。</p><p>本地 SQLite 保存话题快照和对话；材料、相关证据、确认的记忆和近期对话会发送给服务端配置的模型。服务端密钥不会下发浏览器。</p><p>此版本无真实登录，只适合本机单用户，不可直接公开部署。暂未提供会话、材料、摘要、日志或备份的完整删除功能；不要输入敏感数据。</p><p>撤回记忆后不再直接召回，但历史对话和衍生摘要的清理能力以当前后端实现为准；不承诺外部模型服务删除数据。</p></details>
+  </aside>
+</div>
 </body>
 </html>

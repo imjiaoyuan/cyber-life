@@ -1,19 +1,14 @@
 # HTTP layer seams (Part 1 implementation contract)
 
-Binding spec for the HTTP layer. Scope: `src/contracts/api.py`, `src/api/`,
-`scripts/dump_openapi.py`, `tests/api/`, `docs/openapi.json`, `pyproject.toml` (mypy
-test-module registration only), `requirements.txt`, `README.md` (HTTP section).
+Current HTTP reference. Scope: `src/contracts/api.py`, `src/contracts/topic.py`, `src/api/`, `scripts/dump_openapi.py`, `tests/api/`, `docs/openapi.json`, runtime dependency declarations, and the HTTP usage documentation. Agent persistence and context changes are owned by the agent core, not the routes.
 
-Import direction is `api → agent → contracts`. Routes never touch agent internals; the
-ONE sanctioned exception is the composition root (`create_app`), which may import
-`agent.model_client.DeepSeekClient`, `agent.store.Store`, `agent.characters.load_release`
-to wire `AgentCore` by constructor injection. Routes only see the `agent` package root.
+Import direction is `api → agent → contracts`. The composition root (`create_app`) may import `agent.model_client.DeepSeekClient`, `agent.store.Store`, and `agent.characters.load_release` to wire `AgentCore` by constructor injection. Session and turn listings still use typed repositories; memory listing SQL and topic row mapping live in repositories, never routes. Topic creation and dialogue context selection go through the facade. See `docs/ui-integration.md` for the uploaded UI's integration boundaries.
 
 ## Endpoints (JSON, prefix `/api/v1`; GET / serves the static page)
 
 | Method/Path | In | Out | Errors |
 |---|---|---|---|
-| POST `/api/v1/sessions` | `{user_id}` | 201 `SessionOut` | 422 validation |
+| POST `/api/v1/sessions` | `{user_id, topic?}` | 201 `SessionOut` including pinned `topic` or null | 422 validation / 413 required context too large |
 | GET `/api/v1/sessions/{sid}?user_id=` | query | 200 `SessionOut` | 404 / 403 |
 | POST `/api/v1/sessions/{sid}/chat` | `ChatRequest` | 200 `ChatOut` | see mapping |
 | GET `/api/v1/sessions/{sid}/turns?user_id=` | query | 200 `[TurnOut]` | 404 / 403 |
@@ -21,7 +16,9 @@ to wire `AgentCore` by constructor injection. Routes only see the `agent` packag
 | POST `/api/v1/memories/{mid}/confirm` | `{user_id}` | 200 `MemoryOut` | 404 / 403 |
 | POST `/api/v1/memories/{mid}/withdraw` | `{user_id}` | 200 `MemoryOut` | 404 / 403 |
 | GET `/api/v1/health` | — | `{status, character_id, persona_version}` | — |
+| GET `/api/v1/character` | — | public `CharacterOut` for the loaded release | — |
 | GET `/` | — | static `src/api/static/index.html` | — |
+| GET `/static/{path}` | — | local CSS/JS assets | 404 |
 
 Error mapping (typed exception → HTTP): `SessionNotFound`→404; `UserMismatch` /
 `CharacterMismatch`→403; `OutputPolicyViolation`→422 with `{detail: "output_policy",
@@ -34,8 +31,9 @@ violations: [...]}`; `ContextBudgetError`→413; `ModelTimeout` / `ModelUnavaila
 
 Pydantic v2 models, `extra="forbid"`, all fields typed:
 
-- `SessionCreate {user_id: str (1..128)}`, `SessionOut {session_id, character_id,
-  character_version, user_id, created_at}` (`model_config = ConfigDict(from_attributes=True)`).
+- `SessionCreate {user_id: str (1..128), topic: TopicMaterial | None = None}`, `SessionOut {session_id, character_id, character_version, user_id, created_at, topic: TopicMaterial | None = None}`. A topic is stored atomically with its session and cannot be edited in place.
+- `TopicMaterial` is the shared immutable contract in `src/contracts/topic.py`: `{title (1..300), url (HTTP/S, max 2000), content_type (question/answer/article/other), author (optional, 1..300), retrieved_at (timezone-aware ISO-8601), text (1..20000), authorized (explicit true)}`. Answers require a nonblank author. This is user-provided modern material, never historical evidence.
+- `CharacterOut` contains the loaded release's schema version, character ID, display name, language, persona version, simulated period, knowledge boundary, persona sections, and public evidence index. It does not invent a disputes field or expose private runtime state.
 - `ModernMaterialIn {title: str (1..200), url: str (http/https), retrieved_at: str
   (ISO-8601), text: str (1..20000)}`, `ChatRequest {user_id: str, text: str (1..8000),
   modern_material: ModernMaterialIn | None = None}`.
@@ -65,17 +63,15 @@ def create_app(*, config: AgentConfig | None = None, client: ModelClient | None 
 - Wires `DeepSeekClient`, `Store(Path(config.db_path))`, `load_release(release_dir)`,
   `AgentCore(...)` once at startup; stores it on `app.state.core`. `AgentCore.__init__`
   already applies migrations idempotently.
-- Mounts the static page at `/` (plain `FileResponse` from `src/api/static/index.html`).
+- Mounts the static page at `/` (`FileResponse`) and `src/api/static/` at `/static` (`StaticFiles`).
 - No auth (v1 single-user assumption, documented in the module docstring); no CORS
   (same origin); logs carry ids and counts only, never message text or keys.
 
 ## Static page (`src/api/static/index.html`)
 
-Single self-contained file (no build step): session creation on load, chat thread with
-role styling, citation chips, memory candidates rendered with 确认/撤回 buttons calling
-the memory endpoints, an optional collapsible 现代素材 form (title/url/retrieved_at/text)
-attached to the next message. UI text in Chinese; state in memory only (no
-localStorage persistence of chat).
+The archive UI uses `index.html`, the uploaded visual foundation `archive.css`, and new `dialogue.css` / `dialogue.js`. There is no frontend build step or external asset dependency. It loads public character metadata without creating a session or calling the model. Users explicitly create an authorized topic session, send comments, inspect source material and evidence identifiers, and review memory candidates. Only random visitor/session IDs persist in browser storage; material and transcripts are loaded from the server. Source and model text are rendered as plain text, never HTML.
+
+The UI does not invoke the upload's `/api/analyze`, mission, shop, points, feedback, or configuration endpoints. It does not implement action/event commits or claim that the model's proposed actions happened. A topic is automatically supplied on subsequent turns; legacy sessions without a topic retain their original basic-dialogue behavior. Per-turn `modern_material` remains available through the API in addition to the pinned topic, with distinct labels.
 
 ## OpenAPI contract
 
@@ -94,22 +90,16 @@ localStorage persistence of chat).
   (404), simulation-label violation (422 `output_policy`), model failure (503), modern
   material validation (422), health. Reuse `FakeModelClient` from `tests/conftest.py`.
 - `test_openapi_drift.py`: as above.
-- No network anywhere; no real keys.
+- `test_static.py`: static delivery, local-only resources, and absence of legacy demo API calls.
+- Topic coverage includes explicit authorization, answer attribution, timezone validation, persistence, ownership, character-version refusal, and isolation between sessions. Migration coverage uses temporary databases.
+- No external service calls in the automated Python suite; no real keys.
 
-## Shared-file edits (only these, only where named)
+## Shared artifacts
 
-- `pyproject.toml` (tests writer): append `test_api` and `test_openapi_drift` to the
-  mypy per-module override list (this mypy build matches module names exactly; see the
-  comment there). Do not touch other keys.
-- `requirements.txt` (tests writer): add `fastapi==0.165.0` and `uvicorn==0.54.0`
-  (pacman: `python-fastapi`, `uvicorn`).
-- `README.md` (tests writer): HTTP section — run command
-  `PYTHONPATH=src uvicorn api.app:create_app --factory --host 127.0.0.1 --port 8000`
-  plus the required `CYBERLIFE_RELEASE_DIR` env row in the config table.
+`pyproject.toml` declares runtime dependencies and registers new test modules for this machine's exact-module mypy overrides. `requirements.txt` records the verified system-package versions; it is not an instruction to overwrite pacman packages with pip. The README owns the startup command and environment reference. Cross-part contract changes require review by their consumers before release.
 
 ## Ground rules
 
 Same as `docs/agent-core-seams.md`: typed public functions, no print, no bare except,
 no broad exception swallowing, English comments, pydantic/fastapi/uvicorn are the only
-new imports allowed. Verify with `python -m py_compile` and `ruff check` (fastapi may
-be missing locally; import-time verification happens at integration).
+new imports allowed. Verify with the offline pytest suite, ruff, mypy, and the OpenAPI drift test using the installed system dependencies.

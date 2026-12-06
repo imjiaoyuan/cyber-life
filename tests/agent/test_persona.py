@@ -31,7 +31,7 @@ def test_prefix_metadata(manifest):
     assert isinstance(prefix, PersonaPrefix)
     assert prefix.character_id == "su-shi"
     assert prefix.persona_version == "1"
-    assert prefix.template_version == PERSONA_TEMPLATE_VERSION == "1"
+    assert prefix.template_version == PERSONA_TEMPLATE_VERSION == "2"
 
 
 def test_prefix_carries_no_timestamp_like_content(manifest):

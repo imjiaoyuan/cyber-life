@@ -6,6 +6,7 @@ from agent.context import (
     Budget,
     ContextBudgetError,
     DynamicBlock,
+    build_context,
     build_messages,
     estimate_tokens,
 )
@@ -114,3 +115,53 @@ def test_impossible_budget_raises_explicitly():
     budget = Budget(max_prompt_tokens=15, safety_margin_tokens=5, estimated_chars_per_token=1.0)
     with pytest.raises(ContextBudgetError):
         build_messages(PREFIX, [], [], "当前问题", budget)
+
+
+def required_block(category: str, text: str, priority: int = 0) -> DynamicBlock:
+    return DynamicBlock(
+        category=category,
+        source="required-src",
+        scope="u1",
+        text=text,
+        priority=priority,
+        required=True,
+    )
+
+
+def test_required_block_is_not_dropped_for_optional_material() -> None:
+    budget = Budget(max_prompt_tokens=140, safety_margin_tokens=0, estimated_chars_per_token=1.0)
+    built = build_context(
+        PREFIX,
+        [block("memory", "可选记忆" * 5, 2), required_block("modern", "必需材料" * 5)],
+        [],
+        "问题",
+        budget,
+    )
+    rendered = built.messages[1].content
+    assert "必需材料" in rendered
+    assert "可选记忆" not in rendered
+    assert [b.required for b in built.included_blocks] == [True]
+
+
+def test_required_block_over_budget_raises_even_with_optional_blocks() -> None:
+    budget = Budget(max_prompt_tokens=90, safety_margin_tokens=0, estimated_chars_per_token=1.0)
+    with pytest.raises(ContextBudgetError, match="required|optional"):
+        build_context(
+            PREFIX,
+            [block("memory", "可选", 2), required_block("modern", "必需材料" * 10)],
+            [],
+            "问题",
+            budget,
+        )
+
+
+def test_required_blocks_and_turns_error_only_after_turns_dropped() -> None:
+    budget = Budget(max_prompt_tokens=96, safety_margin_tokens=0, estimated_chars_per_token=1.0)
+    with pytest.raises(ContextBudgetError):
+        build_context(
+            PREFIX,
+            [required_block("modern", "必需" * 4)],
+            [turn("user", "旧话")],
+            "问题",
+            budget,
+        )

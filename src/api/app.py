@@ -13,10 +13,12 @@ text and never keys.
 """
 
 import os
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from agent import AgentConfig, AgentCore, load_config
 from agent.characters import load_release
@@ -31,7 +33,19 @@ __all__ = ["create_app"]
 
 logger = get_logger(__name__)
 
-_STATIC_INDEX = Path(__file__).parent / "static" / "index.html"
+_STATIC_DIR = Path(__file__).parent / "static"
+_STATIC_INDEX = _STATIC_DIR / "index.html"
+
+# Applied only to the same-origin UI. The Swagger/ReDoc pages load their assets from
+# a CDN, so a strict CSP there would break /docs; they are deliberately excluded.
+_CSP = (
+    "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+    "connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+)
+
+
+def _is_static_ui(path: str) -> bool:
+    return path in ("/", "/index.html") or path.startswith("/static/")
 
 
 async def _handle_output_policy(request: Request, exc: Exception) -> JSONResponse:
@@ -64,12 +78,36 @@ def create_app(
     model_client: ModelClient = client if client is not None else DeepSeekClient(config)
     core = AgentCore(config, model_client, store, manifest)
 
-    app = FastAPI(title="cyber-life", version="0.0.1")
+    app = FastAPI(
+        title="cyber-life",
+        version="0.0.1",
+        # FastAPI 0.165.1's native telemetry passes get_logger() positional args that
+        # opentelemetry-api 1.46 made keyword-only, so every request raised TypeError.
+        # This app uses no OpenTelemetry: disable the unused feature explicitly rather
+        # than patching site-packages or swallowing request errors.
+        telemetry={"tracing": False, "metrics": False, "logs": False},
+    )
     app.state.core = core
     app.state.store = store
     app.state.manifest = manifest
     app.add_exception_handler(OutputPolicyError, _handle_output_policy)
+
+    @app.middleware("http")
+    async def security_headers(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response = await call_next(request)
+        path = request.url.path
+        response.headers["Referrer-Policy"] = "no-referrer"
+        if _is_static_ui(path):
+            response.headers["Content-Security-Policy"] = _CSP
+            response.headers["Cache-Control"] = "no-store"
+        elif path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
     app.include_router(router)
+    app.mount("/static", StaticFiles(directory=_STATIC_DIR), name="static")
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:

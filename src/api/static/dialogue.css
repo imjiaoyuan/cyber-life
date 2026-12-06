@@ -1,0 +1,84 @@
+/* Dialogue-specific layout over the uploaded archive visual design. */
+.archive-shell { grid-template-columns: 220px minmax(0, 1fr) 290px; }
+.archive-content { padding: 26px; max-width: 1100px; margin: auto; }
+.archive-sidebar { overflow-y: auto; }
+.archive-nav { margin-bottom: 24px; }
+.session-list { display: grid; gap: 6px; max-height: 42vh; overflow-y: auto; }
+.session-link { text-align: left; padding: 10px; border: 1px solid var(--line); border-radius: 5px; overflow-wrap: anywhere; font: 11px/1.5 var(--mono); }
+.session-link[aria-current="true"] { background: var(--gold-soft); border-color: var(--gold); }
+.sidebar-fieldnote { flex-shrink: 0; }
+.context-rail { border-left: 1px solid var(--line); background: rgba(245,235,215,.6); padding: 24px 16px; min-width: 0; }
+.context-rail .archive-card { margin-bottom: 18px; padding: 18px; }
+.context-rail h2 { font: 600 18px var(--serif); }
+.context-rail p { overflow-wrap: anywhere; }
+.character-seal { display: grid; place-items: center; width: 64px; height: 64px; margin: 22px auto 16px; border: 1px solid var(--gold); outline: 1px solid var(--line); outline-offset: 5px; color: var(--red); background: var(--card-2); font: 30px var(--serif); border-radius: 4px; }
+.character-card { text-align: center; }
+.character-card .prose { text-align: left; font-size: 12px; line-height: 1.8; white-space: pre-wrap; }
+.connection { margin-left: auto; font-size: 11px; color: var(--green); }
+.simulation-note { border-left: 3px solid var(--gold); padding: 12px 15px; margin-bottom: 20px; font-size: 12px; line-height: 1.9; background: var(--parchment); }
+.error-box { margin: 16px 0; padding: 16px; border: 1px solid var(--red); color: #782e24; border-radius: 5px; background: #f6e5dc; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
+.landing-head h1 { font-size: clamp(27px, 3vw, 42px); }
+.hero-map { pointer-events: none; }
+.topic-form { padding: 24px; }
+.topic-form > label, .form-columns label, .chat-composer > label { display: block; font-size: 12px; margin: 16px 0 8px; font-weight: 600; }
+.topic-form input:not([type="checkbox"]), .topic-form select, .topic-form textarea, .chat-composer textarea { display: block; width: 100%; border: 1px solid var(--line); border-radius: 4px; padding: 11px 12px; background: var(--card); font-size: 13px; line-height: 1.7; }
+.topic-form textarea, .chat-composer textarea { resize: vertical; min-height: 100px; }
+.form-columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 18px; }
+.topic-form .consent { display: flex; align-items: flex-start; gap: 10px; font-weight: normal; font-size: 12px; line-height: 1.8; padding: 12px 0; }
+.consent input { margin-top: 5px; flex: 0 0 auto; }
+.fineprint { font-size: 11px; line-height: 1.8; color: var(--muted); }
+.composer-toolbar { gap: 16px; flex-wrap: wrap; }
+.primary-btn { font-size: 13px; min-height: 44px; }
+.conversation-head { display: flex; justify-content: space-between; gap: 18px; align-items: center; margin: 14px 0 20px; }
+.conversation-head h1 { font: 600 27px/1.5 var(--serif); margin: 12px 0; overflow-wrap: anywhere; }
+.source-panel { border: 1px solid var(--line); padding: 16px; background: var(--parchment); border-radius: 5px; font-size: 12px; line-height: 1.8; }
+.source-panel summary, .privacy-panel summary { cursor: pointer; font-weight: 600; }
+.source-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.9 var(--sans); }
+.source-panel a { color: var(--gold-dark); overflow-wrap: anywhere; }
+.turns { display: grid; gap: 18px; margin: 24px 0; }
+.turn { border: 1px solid var(--line); border-radius: 5px; background: var(--card); padding: 20px; box-shadow: var(--shadow); }
+.turn.user { background: var(--parchment); margin-left: 32px; }
+.turn.assistant { border-left: 3px solid var(--gold); margin-right: 20px; }
+.turn header { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; color: var(--muted); font-size: 11px; }
+.turn header strong { color: var(--gold-dark); }
+.turn-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 2; margin-bottom: 0; }
+.citations { margin-top: 14px; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.citations ul { padding-left: 20px; line-height: 1.8; }
+.chat-composer { background: var(--parchment); padding: 20px; border: 1px solid var(--line); border-radius: 5px; }
+.chat-composer > label { margin-top: 0; }
+#generation-state { font-size: 11px; color: var(--muted); line-height: 1.7; flex: 1; }
+.memory { border-top: 1px dashed var(--line); padding: 12px 0; font-size: 12px; line-height: 1.8; overflow-wrap: anywhere; }
+.memory p { white-space: pre-wrap; margin: 6px 0; }
+.memory button { border: 1px solid var(--line); border-radius: 4px; margin: 4px 8px 0 0; padding: 5px 10px; }
+.memory small { color: var(--muted); }
+.privacy-panel { font-size: 11px; line-height: 1.9; }
+.skip-link { position: fixed; top: -100px; left: 10px; z-index: 300; background: var(--card); padding: 12px; color: var(--ink); }
+.skip-link:focus { top: 10px; }
+@media (max-width: 1200px) {
+  .archive-shell { grid-template-columns: 195px minmax(0,1fr); }
+  .context-rail { grid-column: 2; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; border-top: 1px solid var(--line); }
+  .context-rail .archive-card { margin-bottom: 0; }
+  .privacy-panel { grid-column: 1 / -1; }
+  .archive-sidebar { grid-row: 1 / 3; }
+}
+@media (max-width: 860px) {
+  .archive-shell { display: block; }
+  .archive-sidebar { position: static; height: auto; padding: 18px; display: block; transform: none; width: auto; border-bottom: 1px solid var(--line); }
+  .sidebar-caption, .sidebar-fieldnote, .sidebar-user, .nav-section-label { display: none; }
+  .archive-nav { margin: 16px 0 0; }
+  .session-list { max-height: 100px; }
+  .archive-brand { width: auto; }
+  .archive-topbar { position: static; height: auto; min-height: 64px; padding: 14px 18px; }
+  .archive-content { padding: 18px; }
+  .topic-form { padding: 18px; }
+  .form-columns { grid-template-columns: 1fr; gap: 0; }
+  .context-rail { display: block; padding: 18px; border-left: 0; }
+  .context-rail .archive-card { margin-bottom: 16px; }
+  .turn.user { margin-left: 12px; }
+  .turn.assistant { margin-right: 0; }
+  .conversation-head { flex-direction: column; align-items: flex-start; }
+  .connection { max-width: 40%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

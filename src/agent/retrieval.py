@@ -11,9 +11,10 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from contracts.release import EvidenceRef
+from contracts.topic import TopicMaterial
 
 from .context import DynamicBlock
-from .safety import guard_untrusted
+from .safety import guard_untrusted_fields
 from .store.schema import MemoryRow
 
 if TYPE_CHECKING:
@@ -51,14 +52,22 @@ def blocks_for(
     evidence: Sequence[EvidenceRef],
     memories: Sequence[MemoryRow],
     modern: ModernMaterial | None,
+    *,
+    topic: TopicMaterial | None = None,
 ) -> list[DynamicBlock]:
-    """Build labeled dynamic blocks: evidence (priority 1), memory (2), modern (0).
+    """Build labeled dynamic blocks: evidence (1), memory (2), modern (0).
 
     One block per item so the budget can drop the least relevant piece first; callers
     pass evidence in relevance order and the least relevant sits last in its priority
-    tier. Modern text passes guard_untrusted here even though ModernMaterial already
-    validated it: this module is the injection boundary, so it re-checks. Modern scope
-    is "user" because the material is user-provided and this pure layer has no user id.
+    tier. Topic and per-turn modern blocks are required: build_context refuses to
+    answer without them rather than silently dropping promised material. Their text
+    and metadata are guarded here even though TopicMaterial/ModernMaterial already
+    validated them: this module is the injection boundary, so it re-checks. Modern
+    scope is "user" because the material is user-provided and this pure layer has no
+    user id.
+
+    A pinned topic and per-turn modern material both become separate modern blocks,
+    so neither is silently discarded.
     """
     blocks = [
         DynamicBlock(
@@ -80,14 +89,33 @@ def blocks_for(
         )
         for row in memories
     )
+    if topic is not None:
+        guard_untrusted_fields(topic.title, topic.author, topic.url, topic.retrieved_at, topic.text)
+        blocks.append(
+            DynamicBlock(
+                category="modern",
+                source=f"topic:{topic.url} {topic.retrieved_at}",
+                scope="user",
+                text=(
+                    f"用户授权置顶话题材料（{topic.content_type}；"
+                    f"作者：{topic.author or '未提供'}；"
+                    f"检索时间：{topic.retrieved_at}；非历史证据）\n"
+                    f"{topic.title}\n{topic.text}"
+                ),
+                priority=0,
+                required=True,
+            )
+        )
     if modern is not None:
+        guard_untrusted_fields(modern.title, modern.url, modern.retrieved_at, modern.text)
         blocks.append(
             DynamicBlock(
                 category="modern",
                 source=f"{modern.url} {modern.retrieved_at}",
                 scope="user",
-                text=f"{modern.title}\n{guard_untrusted(modern.text)}",
+                text=f"{modern.title}\n{modern.text}",
                 priority=0,
+                required=True,
             )
         )
     return blocks

@@ -43,6 +43,8 @@ def as_http_error(exc: Exception) -> HTTPException:
     """Map one typed agent exception; unknown types are re-raised (never swallowed)."""
     if isinstance(exc, OutputPolicyViolation):
         return OutputPolicyError(_violations_from(exc))
+    if isinstance(exc, UntrustedContentError):
+        return HTTPException(status_code=422, detail=str(exc))
     if isinstance(exc, (SessionNotFound, MemoryNotFound)):
         return HTTPException(status_code=404, detail=str(exc))
     if isinstance(exc, (UserMismatch, CharacterMismatch)):
