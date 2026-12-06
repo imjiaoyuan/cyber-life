@@ -1,0 +1,7 @@
+# Only for disposable CI environments, not the pacman-managed system interpreter.
+# Direct application/test/tool versions come from the verified shared snapshot.
+-r requirements.txt
+
+# Build tools for --no-build-isolation; no model keys or live services are needed.
+setuptools==84.2.1
+wheel==0.48.0

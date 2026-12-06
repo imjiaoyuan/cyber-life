@@ -1,5 +1,7 @@
 # System packages from pacman (extra repo) — versions verified on this machine.
-# Do NOT pip-install these: pacman owns them. Regenerate with:
+# Locally, do NOT pip-install these into system Python: pacman owns them.
+# requirements-ci.txt reuses this snapshot only inside disposable CI environments.
+# Regenerate with:
 #   pacman -Q python-openai python-pydantic python-fastapi uvicorn python-httpx python-httpx2 python-pytest mypy ruff
 openai==3.15.0        # pacman: python-openai
 pydantic==2.14.4      # pacman: python-pydantic

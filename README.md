@@ -22,8 +22,9 @@ For an explicitly authorized local test, point `CYBERLIFE_RELEASE_DIR` at one of
 
 ## Requirements
 
-System packages from pacman (extra repo) — versions verified on this machine, see
-`requirements.txt`. Do **not** pip-install these; pacman owns them.
+Local system packages from pacman (extra repo) — versions verified on this machine, see
+`requirements.txt`. Do **not** pip-install these into system Python; pacman owns them.
+GitHub CI uses a separate disposable virtual environment and `requirements-ci.txt`.
 
 | Package | pacman name | Verified |
 |---|---|---|
@@ -132,6 +133,12 @@ PYTHONPATH=src python scripts/dump_openapi.py docs/openapi.json
 ```
 
 `tests/api/test_openapi_drift.py` fails when the committed file and the app diverge.
+
+## Continuous integration
+
+The workflow definition is `.github/workflows/ci.yml`. Once pushed to GitHub, it runs on pushes to `main`, pull requests, and manual dispatch. The `Python 3.14 checks` job validates dependencies, ruff lint/formatting, mypy, JavaScript syntax, the complete offline pytest suite (including OpenAPI drift and character-package checks), and wheel resources/startup outside the source tree.
+
+CI needs no model keys, live services, production database, or deployment credentials. It has read-only repository permissions, does not persist checkout credentials, and uses official Actions pinned to commit SHAs. It does not deploy or publish character drafts. A workflow file alone is not a passing GitHub run or a branch-protection rule; check the Actions results after pushing. See [CI reference and verification](docs/ci.md).
 
 ## Commands
 
