@@ -23,6 +23,8 @@ from agent.model_client import ModelRejected, ModelTimeout, ModelUnavailable
 from agent.safety import UntrustedContentError
 from contracts.api import ModernMaterialIn
 
+from .review import ReviewLimitReached
+
 __all__ = ["OutputPolicyError", "as_http_error", "build_modern_material"]
 
 # The facade raises OutputPolicyViolation with ", ".join(check_output violations) as
@@ -54,6 +56,9 @@ def as_http_error(exc: Exception) -> HTTPException:
         return HTTPException(status_code=403, detail=str(exc))
     if isinstance(exc, ContextBudgetError):
         return HTTPException(status_code=413, detail=str(exc))
+    if isinstance(exc, ReviewLimitReached):
+        headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after is not None else None
+        return HTTPException(status_code=429, detail=str(exc), headers=headers)
     # ModelTimeout and ModelUnavailable are subclasses of ModelError, so they must be
     # tested before the base class to keep their distinct 503 status.
     if isinstance(exc, (ModelTimeout, ModelUnavailable)):

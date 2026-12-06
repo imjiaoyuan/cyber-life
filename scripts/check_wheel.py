@@ -23,6 +23,7 @@ _REQUIRED_FILES = frozenset(
         "api/static/archive.css",
         "api/static/dialogue.css",
         "api/static/dialogue.js",
+        "api/static/reviewer-topic.json",
     }
 )
 
@@ -58,12 +59,12 @@ config = AgentConfig(
 )
 app = create_app(config=config, client=client, release_dir=Path(sys.argv[2]))
 try:
-    with TestClient(app) as http:
+    with TestClient(app, base_url="http://localhost", client=("127.0.0.1", 50000)) as http:
         health = http.get("/api/v1/health")
         assert health.status_code == 200
         assert health.json()["character_id"] == "adam-smith"
         assert http.get("/").status_code == 200
-        for name in ("archive.css", "dialogue.css", "dialogue.js"):
+        for name in ("archive.css", "dialogue.css", "dialogue.js", "reviewer-topic.json"):
             response = http.get("/static/" + name)
             assert response.status_code == 200
             assert response.content

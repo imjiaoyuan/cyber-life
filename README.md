@@ -4,6 +4,8 @@ A source-grounded historical-persona dialogue system with an archive-style web i
 
 **Runnable scope:** manually provided, authorized topic snapshots; one loaded character release; persistent conversations; source identifiers; explicit memory review. The browser can reopen its sessions after a reload. All generated content remains inside the product and is labeled as AI simulation.
 
+[知乎黑客松产品说明计划书](docs/zhihu-hackathon.md) · [评委体验部署与验收](docs/reviewer-demo.md)
+
 **Not implemented:** automatic Zhihu import or live search, reviewed production character packages, character switching, multiplayer authentication, validated playthrough events, follow-up posts, closing chronicles, provenance-aware selective memory erasure, or complete data deletion. The upload's overseas-analysis rules, mock search, scripted dual-agent theatre, shop, and points are not wired into the application. See [integration decisions and usage](docs/ui-integration.md), `AGENTS.md` for ownership, and `docs/http-seams.md` for the HTTP contract.
 
 ## Character research drafts
@@ -92,8 +94,7 @@ material = ModernMaterial(
 `DeepSeekClient(config)` or a fake in tests. Memory candidates proposed from explicit
 user statements ("请记住…") surface in `ChatResult.memory_candidates` and are injected
 only after `confirm_memory`. Withdrawal is irreversible for that record: reconfirming it returns HTTP 409; explicitly submit a new statement to create a new candidate. Repeating withdrawal is idempotent and preserves the original cutoff.
-Single-user assumption (v1): `user_id` is caller-supplied and only checked for
-ownership; real authentication belongs to Part 1.
+The loopback developer mode retains caller-supplied `user_id` values. The HTTPS reviewer mode verifies the account and uses the server-assigned identity for every owner-scoped operation.
 
 ## HTTP layer
 
@@ -101,7 +102,7 @@ ownership; real authentication belongs to Part 1.
 PYTHONPATH=src uvicorn api.app:create_app --factory --host 127.0.0.1 --port 8000
 ```
 
-Serves the JSON API under `/api/v1`, the archive UI at `/` (`src/api/static/index.html`), and local CSS/JS under `/static`. No frontend build, CDN, external fonts, or Node runtime is required to run the app. Startup fails fast when the configuration above or `CYBERLIFE_RELEASE_DIR` is missing. There is no reviewed production release in this repository: supply an authorized release package, not the test fixture. v1 has no authentication: bind it to loopback.
+Serves the JSON API under `/api/v1`, the archive UI at `/` (`src/api/static/index.html`), and same-origin assets under `/static`. No frontend build, CDN, external fonts, or Node runtime is required. Without reviewer configuration, the app accepts only loopback requests. To serve evaluators, follow [reviewer setup](docs/reviewer-demo.md) for HTTPS, separate accounts, a disposable database, and an explicitly approved manifest.
 
 In the browser, enter the source title, original URL, type, attribution, acquisition time, and authorized summary. A specific answer requires its author's name and own URL. Confirm permission to store the snapshot and send it to the configured model, then create a session and send a comment. The snapshot remains fixed and is included as separate user-provided modern material on every turn. Creating a session alone does not call the model. Reloading restores the browser's active session; “新建话题会话” starts independently without copying old turns.
 
@@ -121,6 +122,7 @@ In the browser, enter the source title, original URL, type, attribution, acquisi
 | `POST /api/v1/memories/{mid}/confirm` / `withdraw` | memory lifecycle (`{user_id}`) |
 | `GET /api/v1/health` | liveness with character id and persona version |
 | `GET /api/v1/character` | public metadata for the loaded release (name, version, period, knowledge boundary) |
+| `GET /api/v1/viewer` | server-assigned reviewer identity or null for a loopback visitor |
 
 `citations` identifies material actually supplied to the model after budgeting: evidence claim IDs, `topic:<url>`, and `modern:<url>`. It does not prove that each generated claim is supported or individually verified; memories and summaries are not public evidence citations. Per-turn modern material is not stored as a versioned snapshot, unlike pinned topics.
 
@@ -128,7 +130,7 @@ Typed agent errors map to HTTP: `MemoryStateConflict` → 409; `SessionNotFound`
 `UserMismatch`/`CharacterMismatch` → 403, `OutputPolicyViolation` → 422
 `{detail: "output_policy", violations}`, `ContextBudgetError` → 413,
 `ModelTimeout`/`ModelUnavailable` → 503, `ModelRejected`/`ModelError` → 502, invalid
-modern material → 422.
+modern material → 422. Reviewer requests require valid credentials (401), and the model-call guard returns 429 when the applicable limit is reached.
 
 The OpenAPI document is committed; regenerate it after any route or schema change:
 
@@ -160,4 +162,4 @@ new test module by name in `pyproject.toml` or mypy will apply the strict flag t
 
 `CYBERLIFE_DB` is a single SQLite file (WAL, foreign keys on): `sessions`, `session_topics`, `turns`, `memories` (+ FTS5 trigram index with sync triggers), and `summaries`, with ordered migrations in `src/agent/store/migrations/`. SQL stays in repository modules; typed objects cross layer boundaries. `data/` is gitignored — local databases never enter the repo.
 
-Browser storage contains only a random visitor ID and session IDs, not transcript text, topic material, or keys. It is an index, not authentication; anyone sharing the browser may reopen those sessions. Material and dialogue persist server-side, and relevant content is sent to the configured external model on dialogue requests. Withdrawing memory is not physical deletion of turns, topics, logs, backups, or provider-side data. This version has no complete deletion workflow; do not enter sensitive information.
+Browser storage contains an identity-specific index of session IDs. Reviewer access is checked by the server on each request. Material and dialogue persist server-side, and relevant content is sent to the configured external model on dialogue requests. Withdrawing memory is not physical deletion of turns, topics, logs, backups, or provider-side data. This version has no complete deletion workflow; use dedicated demo data.

@@ -26,7 +26,14 @@ __all__ = [
     "SimulatedPeriodOut",
     "TopicMaterial",
     "TurnOut",
+    "ViewerOut",
 ]
+
+
+class ViewerOut(BaseModel):
+    """A protected account ID, or null for a loopback development visitor."""
+
+    user_id: str | None
 
 
 class SessionCreate(BaseModel):

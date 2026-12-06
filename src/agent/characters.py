@@ -17,13 +17,19 @@ class ReleaseError(Exception):
     """The release package is missing, malformed, or fails checksum verification."""
 
 
-def load_release(directory: Path) -> CharacterManifest:
+def load_release(
+    directory: Path, *, expected_manifest_sha256: str | None = None
+) -> CharacterManifest:
     """Load and verify a character release from ``directory/manifest.json``."""
     path = directory / "manifest.json"
     try:
-        raw = path.read_text(encoding="utf-8")
+        manifest_bytes = path.read_bytes()
+        raw = manifest_bytes.decode("utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise ReleaseError(f"cannot read release manifest: {path}") from exc
+    if expected_manifest_sha256 is not None:
+        if hashlib.sha256(manifest_bytes).hexdigest() != expected_manifest_sha256:
+            raise ReleaseError(f"manifest does not match the approved reviewer release: {path}")
     try:
         obj = json.loads(raw)
     except json.JSONDecodeError as exc:

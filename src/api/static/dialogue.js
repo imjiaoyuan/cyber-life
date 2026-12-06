@@ -3,8 +3,8 @@
   "use strict";
 
   const $ = (id) => document.getElementById(id);
-  const STORAGE_KEY = "cyberlife.archive.v1";
-  const state = { identity: null, character: null, session: null, busy: false, drafts: new Map() };
+  const STORAGE_PREFIX = "cyberlife.archive.v1";
+  const state = { storageKey: STORAGE_PREFIX, identity: null, character: null, session: null, busy: false, drafts: new Map() };
 
   function node(tag, text, className) {
     const element = document.createElement(tag);
@@ -72,15 +72,18 @@
     return data;
   }
 
-  function restoreIdentity() {
+  function restoreIdentity(viewerId) {
+    state.storageKey = viewerId === null ? STORAGE_PREFIX : `${STORAGE_PREFIX}.${viewerId}`;
+    $("access-mode").textContent = viewerId === null ? "本机单用户模式" : "评委体验模式";
+    $("access-detail").textContent = viewerId === null ? "此浏览器的本机会话" : "当前账号的独立会话";
     let raw;
     try {
-      raw = localStorage.getItem(STORAGE_KEY);
+      raw = localStorage.getItem(state.storageKey);
     } catch (error) {
       throw new Error(`无法读取浏览器会话索引：${error.message}。请允许此站点使用本地存储，再刷新页面；系统没有更换你的身份标识。`);
     }
     if (raw === null) {
-      state.identity = { user_id: `visitor-${crypto.randomUUID()}`, sessions: [], active: null };
+      state.identity = { user_id: viewerId ?? `visitor-${crypto.randomUUID()}`, sessions: [], active: null };
       saveIdentity();
       return;
     }
@@ -88,19 +91,20 @@
     try {
       parsed = JSON.parse(raw);
     } catch (error) {
-      throw new Error(`浏览器会话索引不是有效 JSON：${error.message}。请先备份 cyberlife.archive.v1，再手动修复；系统没有覆盖原数据。`);
+      throw new Error(`浏览器会话索引不是有效 JSON：${error.message}。请先备份 ${state.storageKey}，再手动修复。`);
     }
-    if (!parsed || typeof parsed.user_id !== "string" || !Array.isArray(parsed.sessions)
+    if (!parsed || typeof parsed.user_id !== "string" || (viewerId !== null && parsed.user_id !== viewerId)
+      || !Array.isArray(parsed.sessions)
       || !parsed.sessions.every((id) => typeof id === "string")
       || !(parsed.active === null || typeof parsed.active === "string")) {
-      throw new Error("本浏览器的会话索引无效。请先备份浏览器存储，再手动处理 cyberlife.archive.v1；系统没有覆盖原数据。");
+      throw new Error(`本浏览器的会话索引无效。请先备份浏览器存储，再手动处理 ${state.storageKey}。`);
     }
     state.identity = parsed;
   }
 
   function saveIdentity(identity = state.identity) {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(identity));
+      localStorage.setItem(state.storageKey, JSON.stringify(identity));
     } catch (error) {
       throw new Error(`浏览器会话索引写入失败：${error.message}。请检查此站点的存储权限或空间后重试；服务器记录未因此删除，当前会话不会被静默切换。`);
     }
@@ -142,7 +146,25 @@
       item.append(node("strong", claim.claim_id), node("p", claim.text), node("small", `${claim.source_ref} · ${claim.period} · 信心判断 ${claim.confidence}`));
       evidence.append(item);
     }
-    $("connection").textContent = "本机服务已连接";
+    $("connection").textContent = "档案馆已连接";
+  }
+
+  function sourceLink(label, value) {
+    const link = node("a", label);
+    let url;
+    try {
+      url = new URL(value);
+    } catch {
+      return node("span", label);
+    }
+    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password) {
+      return node("span", label);
+    }
+    link.href = url.href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.referrerPolicy = "no-referrer";
+    return link;
   }
 
   function renderTopic(topic) {
@@ -152,16 +174,7 @@
       target.append(node("p", "这是早期基础会话，没有固定话题材料。可继续普通对话，或新建话题会话。"));
       return;
     }
-    const link = node("a", topic.title);
-    // Restrict navigation even when displaying legacy database content.
-    const url = new URL(topic.url);
-    if (["https:", "http:"].includes(url.protocol)) {
-      link.href = url.href;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.referrerPolicy = "no-referrer";
-    }
-    target.append(link, node("p", `${topic.content_type} · 作者：${topic.author || "未提供"} · 获取：${topic.retrieved_at}`), node("pre", topic.text));
+    target.append(sourceLink(topic.title, topic.url), node("p", `${topic.content_type} · 作者：${topic.author || "未提供"} · 获取：${topic.retrieved_at}`), node("pre", topic.text));
   }
 
   function renderTurns(turns) {
@@ -181,7 +194,17 @@
         for (const citation of turn.citations) {
           const claim = matchesCharacter(state.session)
             ? state.character.evidence_index.find((item) => item.claim_id === citation) : undefined;
-          list.append(node("li", claim ? `${citation}：${claim.text} — ${claim.source_ref}（${claim.period}；${claim.confidence}）` : citation));
+          const item = node("li");
+          if (claim) {
+            const url = claim.source_ref.match(/https?:\/\/\S+$/)?.[0];
+            const label = url ? claim.source_ref.slice(0, -url.length).trim() : claim.source_ref;
+            item.append(`${citation}：${claim.text} — `, sourceLink(label || "查阅史料", url), `（${claim.period}；${claim.confidence}）`);
+          } else if (citation.startsWith("topic:") || citation.startsWith("modern:")) {
+            item.append(sourceLink("打开关联话题材料", citation.slice(citation.indexOf(":") + 1)));
+          } else {
+            item.textContent = citation;
+          }
+          list.append(item);
         }
         details.append(list);
         article.append(details);
@@ -245,6 +268,21 @@
   $("topic-type").addEventListener("change", () => {
     $("topic-author").required = $("topic-type").value === "answer";
   });
+
+  $("load-review-topic").addEventListener("click", () => action(async () => {
+    const url = new URL("/static/reviewer-topic.json", location.origin);
+    const response = await fetch(url, { credentials: "same-origin", signal: AbortSignal.timeout(10000) });
+    if (!response.ok) throw new Error("演示材料加载失败，请重试或手动录入授权资料。");
+    const sample = await response.json();
+    $("topic-title").value = sample.title;
+    $("topic-author").value = sample.author;
+    $("topic-type").value = "other";
+    $("topic-author").required = false;
+    $("topic-url").value = url.href;
+    $("topic-text").value = sample.text;
+    $("topic-authorized").checked = false;
+    setLocalDate();
+  }));
 
   $("topic-form").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -332,7 +370,8 @@
   }
 
   action(async () => {
-    restoreIdentity();
+    const viewer = await api("/viewer");
+    restoreIdentity(viewer.user_id);
     setLocalDate();
     state.character = await api("/character");
     renderCharacter(state.character);

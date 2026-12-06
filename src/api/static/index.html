@@ -22,12 +22,12 @@
       <div id="session-list" class="session-list"></div>
     </nav>
     <div class="sidebar-fieldnote"><span class="fieldnote-index">EVIDENCE BEFORE INFERENCE</span><p>历史证据归历史，<br>模拟推演归模拟。</p><span>不自动抓取 · 不向外发布</span></div>
-    <div class="sidebar-user"><span class="user-avatar">访</span><span><strong>本机单用户模式</strong><em>身份标识不是登录凭据</em></span></div>
+    <div class="sidebar-user"><span class="user-avatar">访</span><span><strong id="access-mode">加载访问模式</strong><em id="access-detail"></em></span></div>
   </aside>
   <main class="archive-main" id="main">
     <header class="archive-topbar"><div class="topbar-context"><span>HISTORICAL DIALOGUE / 历史人物模拟</span><strong id="page-title">新建话题卷宗</strong></div><span id="connection" class="connection" role="status">正在连接…</span></header>
     <div class="archive-content">
-      <div class="simulation-note"><strong>AI 模拟，不是真实人物。</strong> 基础话题会话已接通；行动提交、后续更新和结局纪事尚未实现。回答不代表历史人物的真实现代立场。长对话摘要尚未回注，不保证延续早期细节。</div>
+      <div class="simulation-note"><strong>AI 模拟，不是真实人物。</strong> 当代话题的回复是模拟推演。长对话使用摘要延续，细节可能省略。</div>
       <div id="error" class="error-box hidden" role="alert"></div>
       <noscript><p class="error-box">请启用 JavaScript 后使用对话。页面不会自动加载外部脚本或字体。</p></noscript>
       <section id="opening" aria-labelledby="opening-title">
@@ -39,6 +39,7 @@
         </div>
         <form id="topic-form" class="task-dossier topic-form">
           <header class="dossier-head"><div><span class="document-number">TOPIC SNAPSHOT</span><h2>建立话题卷宗</h2></div><span class="dossier-status">材料版本在开题时固定</span></header>
+          <div><button id="load-review-topic" class="topbar-button" type="button">载入自拟演示题</button></div>
           <label for="topic-title">材料标题</label><input id="topic-title" name="title" required maxlength="300" placeholder="原问题、回答或文章的标题">
           <div class="form-columns"><div><label for="topic-url">原始链接（HTTP / HTTPS）</label><input id="topic-url" name="url" type="url" required maxlength="2000" placeholder="https://www.zhihu.com/question/…"></div><div><label for="topic-type">材料类型</label><select id="topic-type" name="content_type"><option value="question">问题</option><option value="answer">回答</option><option value="article">文章</option><option value="other">其他材料</option></select></div></div>
           <div class="form-columns"><div><label for="topic-author">原作者 / 机构（回答必须填写）</label><input id="topic-author" name="author" maxlength="300" placeholder="保留原作者署名"></div><div><label for="topic-date">材料获取时间（本地时区）</label><input id="topic-date" name="retrieved_at" type="datetime-local" required></div></div>
@@ -61,7 +62,7 @@
     <section class="archive-card character-card"><span class="archive-card-index">LOADED CHARACTER</span><div class="character-seal" id="character-seal" aria-hidden="true">史</div><h2 id="character-name">读取当前角色…</h2><p id="character-meta" class="fineprint"></p><p id="character-boundaries" class="prose"></p><p class="fineprint">当前只使用服务端显式配置的角色包。结构与校验和通过不等于史料、人设已获人工评审；联调草稿不可公开发布。</p></section>
     <details class="archive-card evidence-panel"><summary>查看人物资料与历史依据</summary><div id="character-evidence"></div></details>
     <section class="archive-card"><div class="card-section-head"><h2>记忆审阅</h2><button id="reload-memory" type="button">刷新</button></div><p class="fineprint">“请记住…”只产生候选，确认后才供召回。撤回不是物理删除。</p><div id="memories"></div></section>
-    <details class="archive-card privacy-panel"><summary>数据流与边界</summary><p>浏览器只保存随机访客标识和会话编号索引，不保存材料、对话或密钥。使用同一浏览器的人可以恢复这些会话。</p><p>本地 SQLite 保存话题快照和对话；材料、相关证据、确认的记忆和近期对话会发送给服务端配置的模型。服务端密钥不会下发浏览器。</p><p>此版本无真实登录，只适合本机单用户，不可直接公开部署。暂未提供会话、材料、摘要、日志或备份的完整删除功能；不要输入敏感数据。</p><p>撤回记忆后不再直接召回，但历史对话和衍生摘要的清理能力以当前后端实现为准；不承诺外部模型服务删除数据。</p></details>
+    <details class="archive-card privacy-panel"><summary>数据流与边界</summary><p>浏览器保存当前账号或本机访客的会话编号索引。评委会话依据服务端验证的账号隔离。</p><p>SQLite 保存话题快照和对话；材料、相关证据、确认的记忆和近期对话会发送给服务端配置的模型。请只用获授权的演示资料。</p><p>撤回记忆后，撤回前的历史对话、摘要和旧记忆停止参与后续自动复用。原会话记录仍可查看，系统暂未提供完整删除。</p></details>
   </aside>
 </div>
 </body>

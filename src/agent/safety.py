@@ -27,7 +27,7 @@ def check_output(text: str | None, *, requires_simulation_label: bool) -> Output
     violations: list[str] = []
     if not (text and text.strip()):
         violations.append("empty_output")
-    if requires_simulation_label and (not text or SIMULATION_LABEL not in text):
+    if requires_simulation_label and (not text or not text.lstrip().startswith(SIMULATION_LABEL)):
         # Modern material was injected, so the answer must be labeled simulated opinion.
         violations.append("missing_simulation_label")
     return OutputCheck(ok=not violations, violations=tuple(violations))

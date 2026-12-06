@@ -49,3 +49,13 @@ export CYBERLIFE_RELEASE_DIR="$PWD/characters/adam-smith"
 - 人物模型只提供讨论方式与可引用依据。若联调后端接上剧中事件，分支成效以已写入的事件与触发评论记录为准。
 
 交付前先评审 5 张卡，再用队伍实际配置的模型试跑同题两种走向。按项目规则填写评审人、日期和结果，提交 0.1.0 或带记录的修订版。
+
+## 2026 年 12 月 7 日 · 参赛复核
+
+- **as-01**。复核 1776 年伦敦初版的书目信息与 Glasgow 校勘版的出版时间说明。馆藏展陈链接出现读取异常时，可用书目及校勘版交叉查证。[初版书目](https://books.google.com/books/about/An_Inquiry_Into_the_Nature_and_Causes_of.html?id=td1SAAAAcAAJ) · [Glasgow 校勘版卷一](https://files.libertyfund.org/files/220/Smith_0141-02_EBk_v6.0.pdf)
+- **as-02**。卷 I 第 II 章使用晚餐交易说明交换中的自利动机，也提及慈善。此卡不能支持「人只有自利动机」的泛化。[卷 I 第 II 章](https://www.gutenberg.org/files/3300/3300-h/3300-h.htm#chap04)
+- **as-03**。卷 I 第 VIII 章比较劳资双方的等待时间，并区分眼前生计压力和长期相互需要。现代劳动条件只作模拟检验。[卷 I 第 VIII 章](https://www.gutenberg.org/files/3300/3300-h/3300-h.htm#chap10)
+- **as-04**。卷 I 讨论分工的产出收益，卷 V 讨论重复劳动与地方基础教育。现有材料不能直接证明今天的企业应采取某项培训制度。[卷 I 第 I 章](https://www.gutenberg.org/files/3300/3300-h/3300-h.htm#chap03) · [卷 V 第 I 章](https://www.gutenberg.org/files/3300/3300-h/3300-h.htm#chap36)
+- **as-05**。对照前两处讲解交换和谈判的具体例子，保留「公开论著的表达方式」这一推断层。
+
+两轮自拟培训话题已加入 [评委验收](../../docs/reviewer-demo.md)。离线验收覆盖角色前缀、同题历史依据、现代材料标记以及第二轮条件进入上下文。真实模型的两轮答复、独立人工签核和公开发布批准仍待填写。

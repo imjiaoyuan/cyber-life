@@ -73,7 +73,7 @@ def test_handoff_draft_can_be_explicitly_injected_into_http(
         config=config, client=fake_client, release_dir=ROOT / "characters" / character_id
     )
     try:
-        with TestClient(app) as http:
+        with TestClient(app, base_url="http://localhost", client=("127.0.0.1", 50000)) as http:
             assert http.get("/api/v1/health").json()["character_id"] == character_id
             character = http.get("/api/v1/character").json()
             assert character["character_id"] == character_id

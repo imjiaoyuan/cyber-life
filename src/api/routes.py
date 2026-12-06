@@ -9,7 +9,7 @@ issue queries themselves.
 import json
 from typing import Literal
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from agent import (
     AgentCore,
@@ -39,11 +39,13 @@ from contracts.api import (
     SessionOut,
     SimulatedPeriodOut,
     TurnOut,
+    ViewerOut,
 )
 from contracts.release import CharacterManifest
 from contracts.topic import TopicMaterial
 
 from .errors import as_http_error, build_modern_material
+from .review import review_actor
 
 __all__ = ["router"]
 
@@ -67,6 +69,15 @@ def _store(request: Request) -> Store:
 def _manifest(request: Request) -> CharacterManifest:
     manifest: CharacterManifest = request.app.state.manifest
     return manifest
+
+
+def _user_id(supplied: str) -> str:
+    actor = review_actor.get()
+    if actor is None:
+        return supplied
+    if supplied != actor:
+        raise HTTPException(status_code=403, detail="review_identity_mismatch")
+    return actor
 
 
 def _owned_session(store: Store, session_id: str, user_id: str) -> SessionRow:
@@ -152,12 +163,18 @@ def character(request: Request) -> CharacterOut:
     return _character_out(_manifest(request))
 
 
+@router.get("/viewer", response_model=ViewerOut)
+def viewer() -> ViewerOut:
+    return ViewerOut(user_id=review_actor.get())
+
+
 @router.post("/sessions", response_model=SessionOut, status_code=201)
 def create_session(payload: SessionCreate, request: Request) -> SessionOut:
     core = _core(request)
+    user_id = _user_id(payload.user_id)
     try:
-        row = core.create_session(payload.user_id, topic=payload.topic)
-        topic = core.get_topic(row.session_id, payload.user_id)
+        row = core.create_session(user_id, topic=payload.topic)
+        topic = core.get_topic(row.session_id, user_id)
     except (UntrustedContentError, ContextBudgetError) as exc:
         raise as_http_error(exc) from exc
     logger.info("session created session=%s topic=%s", row.session_id, topic is not None)
@@ -166,6 +183,7 @@ def create_session(payload: SessionCreate, request: Request) -> SessionOut:
 
 @router.get("/sessions/{session_id}", response_model=SessionOut)
 def get_session(session_id: str, user_id: str, request: Request) -> SessionOut:
+    user_id = _user_id(user_id)
     row = _owned_session(_store(request), session_id, user_id)
     try:
         topic = _core(request).get_topic(session_id, user_id)
@@ -177,18 +195,22 @@ def get_session(session_id: str, user_id: str, request: Request) -> SessionOut:
 @router.get("/sessions/{session_id}/turns", response_model=list[TurnOut])
 def list_turns(session_id: str, user_id: str, request: Request) -> list[TurnOut]:
     store = _store(request)
-    _owned_session(store, session_id, user_id)
+    _owned_session(store, session_id, _user_id(user_id))
     rows = TurnRepo(store).list_for_session(session_id)
     logger.info("turns listed session=%s count=%d", session_id, len(rows))
     return [_turn_out(row) for row in rows]
 
 
-@router.post("/sessions/{session_id}/chat", response_model=ChatOut)
+@router.post(
+    "/sessions/{session_id}/chat",
+    response_model=ChatOut,
+    responses={429: {"description": "Reviewer model limit reached"}},
+)
 def chat(session_id: str, payload: ChatRequest, request: Request) -> ChatOut:
     material = build_modern_material(payload.modern_material)
     try:
         result = _core(request).chat(
-            session_id, payload.user_id, payload.text, modern_material=material
+            session_id, _user_id(payload.user_id), payload.text, modern_material=material
         )
     except (
         SessionNotFound,
@@ -225,7 +247,7 @@ def list_memories(
     character_id: str | None = None,
 ) -> list[MemoryOut]:
     rows = MemoryRepo(_store(request)).list_for_user(
-        user_id, status=status, character_id=character_id
+        _user_id(user_id), status=status, character_id=character_id
     )
     memories = [MemoryOut.model_validate(row) for row in rows]
     logger.info("memories listed user=%s count=%d", user_id, len(memories))
@@ -239,7 +261,7 @@ def list_memories(
 )
 def confirm_memory(memory_id: str, payload: MemoryAction, request: Request) -> MemoryOut:
     try:
-        row = _core(request).confirm_memory(memory_id, payload.user_id)
+        row = _core(request).confirm_memory(memory_id, _user_id(payload.user_id))
     except (MemoryNotFound, MemoryStateConflict, UserMismatch) as exc:
         raise as_http_error(exc) from exc
     logger.info("memory confirmed memory=%s", row.memory_id)
@@ -249,7 +271,7 @@ def confirm_memory(memory_id: str, payload: MemoryAction, request: Request) -> M
 @router.post("/memories/{memory_id}/withdraw", response_model=MemoryOut)
 def withdraw_memory(memory_id: str, payload: MemoryAction, request: Request) -> MemoryOut:
     try:
-        row = _core(request).withdraw_memory(memory_id, payload.user_id)
+        row = _core(request).withdraw_memory(memory_id, _user_id(payload.user_id))
     except (MemoryNotFound, UserMismatch) as exc:
         raise as_http_error(exc) from exc
     logger.info("memory withdrawn memory=%s", row.memory_id)

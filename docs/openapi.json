@@ -41,6 +41,24 @@
         }
       }
     },
+    "/api/v1/viewer": {
+      "get": {
+        "summary": "Viewer",
+        "operationId": "viewer_api_v1_viewer_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewerOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sessions": {
       "post": {
         "summary": "Create Session",
@@ -214,6 +232,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Reviewer model limit reached"
           },
           "422": {
             "description": "Validation Error",
@@ -1068,6 +1089,27 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "ViewerOut": {
+        "properties": {
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id"
+        ],
+        "title": "ViewerOut",
+        "description": "A protected account ID, or null for a loopback development visitor."
       }
     }
   }

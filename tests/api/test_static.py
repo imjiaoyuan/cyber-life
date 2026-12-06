@@ -26,7 +26,7 @@ BANNED_CLIENT_CALLS = ("/api/analyze", "/api/missions", "/api/shop")
 @pytest.fixture
 def http(config, fake_client, make_release) -> Iterator[TestClient]:
     app = create_app(config=config, client=fake_client, release_dir=make_release())
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://localhost", client=("127.0.0.1", 50000)) as client:
         yield client
 
 

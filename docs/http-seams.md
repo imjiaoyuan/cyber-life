@@ -17,6 +17,7 @@ Import direction is `api → agent → contracts`. The composition root (`create
 | POST `/api/v1/memories/{mid}/withdraw` | `{user_id}` | 200 `MemoryOut` | 404 / 403 |
 | GET `/api/v1/health` | — | `{status, character_id, persona_version}` | — |
 | GET `/api/v1/character` | — | public `CharacterOut` for the loaded release | — |
+| GET `/api/v1/viewer` | — | `ViewerOut` with authenticated review ID or null on loopback | 401 in reviewer mode without valid credentials |
 | GET `/` | — | static `src/api/static/index.html` | — |
 | GET `/static/{path}` | — | local CSS/JS assets | 404 |
 
@@ -46,6 +47,7 @@ Pydantic v2 models, `extra="forbid"`, all fields typed:
 - `TurnOut {turn_id, role, text, citations: list[str], prompt_tokens: int | None,
   completion_tokens: int | None, model: str | None, created_at}`.
 - `MemoryAction {user_id: str}`.
+- `ViewerOut {user_id: str | None}`. In HTTPS reviewer mode the server validates a separate Basic account and rejects an inconsistent client `user_id`. All routes in that mode require authentication. Model attempts return 429 if the account, rolling minute, or process-wide limit is reached.
 
 Turn `citation_ids` (JSON list string on the row) is parsed to `citations: list[str]`. These are identifiers of materials supplied to the model after budgeting, not verified claim-by-claim citations: evidence claim IDs, then `topic:<url>` and `modern:<url>` when present. Memories and summaries are excluded; user turns have an empty list. Pinned topics are stored snapshots; per-turn modern material is not stored as a versioned snapshot.
 Route converts `facade.ModernMaterial` from `ModernMaterialIn`; construction errors are

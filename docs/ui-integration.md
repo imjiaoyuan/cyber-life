@@ -46,9 +46,9 @@ user-authorized source summary
 - Source links are recorded, not fetched. There is no automatic Zhihu API, scraping, or source verification.
 - Topic material is untrusted input. It never becomes system instructions, reviewed historical evidence, public biography, or permission to execute an action.
 - Plain text rendering is deliberate: user and model text are never interpreted as HTML, including source titles, answers, citations, and memory content.
-- The browser stores a random visitor ID and session IDs only. It does not receive the service's model key or retain topic/transcript text in local storage.
+- The browser stores only the current visitor or account's session index. It does not receive the service's model key or retain topic/transcript text in local storage.
 - SQLite stores topic snapshots and dialogue. Relevant evidence, authorized material, confirmed memories, summaries, and recent turns may be sent to the configured model. Local persistence does not imply local-only processing.
-- There is no real login. Caller-provided identity is ownership scoping, not authentication. Bind to `127.0.0.1`; do not expose this version publicly or use it for shared multi-user access.
+- Loopback development uses caller-supplied visitor IDs. The [reviewer deployment](reviewer-demo.md) verifies individual accounts over HTTPS, scopes session and memory access, and limits provider attempts. The original upload's server remains outside this deployment.
 - The UI adds no remote fonts, scripts, trackers, CDN dependencies, or network writes to the source platform. Opening an original-source link is a separate user-initiated navigation.
 - There is no complete deletion mechanism for topic snapshots, turns, derived summaries, logs, backups, or provider-retained content. Memory withdrawal must not be advertised as complete erasure.
 
